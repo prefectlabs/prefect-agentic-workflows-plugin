@@ -249,15 +249,23 @@ and reports a run that the same key already started.
 
 After each agent turn, the simulated user takes the first `Rule` that applies
 to the agent's final message and sends its `reply`. A rule applies when its
-`pattern` matches the message, when the agent has called its `after_tool`,
-when it hasn't yet called its `before_tool`, and while the rule has been used
-fewer than `max_uses` times. A rule whose `reply` is None ends the
-conversation. Give each rule a `label`: `outcome.transcript.replies_labeled`
-counts how often the user answered with it, for example how many times the
-agent asked for the design approval. Put the rules with the narrowest
-conditions first, and end with a general rule for questions the script didn't
-expect. A case that publishes starts its rules with `DECLINE_TEST_RUN` from
-`scenario.py`.
+`pattern` matches the message and its `unless` doesn't, when the agent has
+called its `after_tool`, when it hasn't yet called its `before_tool`, and while
+the rule has been used fewer than `max_uses` times. A rule whose `reply` is
+None ends the conversation. Give each rule a `label`:
+`outcome.transcript.replies_labeled` counts how often the user answered with
+it, for example how many times the agent asked for the design approval. Put
+the rules with the narrowest conditions first, and end with a general rule for
+questions the script didn't expect. A case that publishes starts its rules
+with `DECLINE_TEST_RUN` from `scenario.py`.
+
+A case that designs a workflow answers the infrastructure check's tools
+question with a rule whose pattern is `INFRASTRUCTURE_QUESTION`. Its
+design-approval rule uses `pattern=DESIGN_APPROVAL_REQUEST` and
+`unless=DESIGN_TO_COME`, so it never answers a message that says the design
+comes later. Its rules end with `*GO_AHEAD`, which answers other questions
+and, before the plan is validated, says that the answer isn't the design
+approval.
 
 Write checks with the helpers in `assertions.py`. Give each check of a case a
 name that no other check of the case, and no check in `CommonChecks`, has:
