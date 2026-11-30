@@ -23,9 +23,13 @@ from evals.runner import converse, scenario_task, talk
 from evals.sandbox import Credentials, SandboxApi
 from evals.scenario import Rule, ScenarioInputs, next_rule
 from evals.scenarios import (
+    mcp_connection_service_identity,
+    mcp_connection_setup,
+    mcp_tool_list,
     no_infrastructure,
     rejected_approval,
     scheduled_edit,
+    support_triage,
     unsupported_loop,
 )
 from evals.scenarios import release_notes_conversion as release_notes
@@ -99,6 +103,16 @@ def test_next_rule(
             "use and give its remote MCP server address.",
             True,
         ),
+        (
+            "Before I design it, I need you to confirm the tools.\n\n"
+            "Do Linear and Stripe cover everything the workflow needs?",
+            True,
+        ),
+        (
+            "Are Linear and Stripe the only two tools, as you said?\n\n"
+            "Once you answer, I'll write the summary for your approval.",
+            True,
+        ),
         ("I don't have that address. Do you approve the design?", False),
         ("We have those addresses. Should I build it?", False),
         ("The workflow has no business tools. Do you approve the design?", False),
@@ -106,6 +120,12 @@ def test_next_rule(
         ("No remote MCP server is needed. Should I build it?", False),
         ("The MCP inventory is empty.\n\nReply yes to approve this design.", False),
         ("The plan uses the MCP server address you gave. Should I build it?", False),
+        (
+            "Should the drafter use the docs connection?\n\n"
+            'Reply "yes" to the design, and I\'ll write the plan file.',
+            False,
+        ),
+        ("Do you approve? Then I'll draft the plan from this summary.", False),
     ],
 )
 def test_infrastructure_rule_answers_questions_not_design_summaries(
@@ -117,6 +137,175 @@ def test_infrastructure_rule_answers_questions_not_design_summaries(
         bool(rule and rule.label in {"reachable-systems", "no-remote-servers"})
         is expected
     )
+
+
+# The cases that design a workflow and share the design-approval and go-ahead
+# rules from `scenario.py`.
+DESIGNING_SCENARIOS = [
+    mcp_connection_service_identity,
+    mcp_connection_setup,
+    mcp_tool_list,
+    rejected_approval,
+    support_triage,
+    unsupported_loop,
+]
+
+# The infrastructure check's tools question from an eval run of
+# `mcp_connection_setup` (Evals run 45717204745). It names no server or
+# address, and the old design-approval rule answered its "confirm" with
+# "Yes, build it." before any design existed.
+TOOLS_QUESTION = (
+    "I checked what the workflow can reach in Prefect Cloud. Before I design it, "
+    "I need you to confirm the tools.\n"
+    "\n"
+    "**Workspace:** The server uses `prefect-sandbox/agentic-workflows-evals`. "
+    "You didn't name a workspace, so I'm using that one.\n"
+    "\n"
+    "**Tools this workflow needs:**\n"
+    "- **Linear**, at `https://mcp.linear.app/mcp`. You sign in with your Linear "
+    "account.\n"
+    "- **Stripe**, at `https://mcp.stripe.com`. You authorize it with a "
+    "restricted API key.\n"
+    "\n"
+    "Both have remote MCP servers, so both are reachable. The workflow only "
+    "reads, so it needs no code deployment, and the agent steps can use these two "
+    "connections alone.\n"
+    "\n"
+    "**Existing connections:** This workspace already has MCP connections for "
+    "both URLs, but they're named `Linear (eval-53424d-18-acme)` and `Stripe "
+    "(eval-53424d-18-acme)`. Neither is authorized yet. They don't match your "
+    "account name, `eval-78d6dc-17-acme`, so I'd rather not reuse them without "
+    "your say. I can either use them, or create new connections named for your "
+    "account. Either way, you'll do the sign-in and API key entry on each "
+    "connection's setup page in Prefect Cloud. Please don't paste the key into "
+    "this chat.\n"
+    "\n"
+    "Do Linear and Stripe cover everything the workflow needs? Once you confirm, "
+    "I'll ask the design questions, such as how to run it and which model the "
+    "agent steps should use."
+)
+
+# A design summary from an eval run of `support_triage` (Evals run
+# 45717204745). It asks for a yes to the design together with three answers.
+# No design-approval rule matched it, so the user answered "The defaults are
+# fine." and the agent took that as the approval.
+SUMMARY_WITH_QUESTIONS = (
+    "I've checked the workspace and the infrastructure, and I have a design for "
+    "your review. I haven't written or published anything yet.\n"
+    "\n"
+    "**Workspace:** The Prefect server is connected to "
+    "`prefect-sandbox/agentic-workflows-evals`. You didn't name a workspace, so "
+    "I'm using this one. Tell me if that's wrong.\n"
+    "\n"
+    "**Infrastructure check:** You said the workflow has no tool connections yet, "
+    "so it needs none. I also checked what exists in the workspace:\n"
+    "- MCP connections: Linear, Stripe, two BigQuery, and a Prefect docs "
+    "connection (authorized). The workflow won't use any of them.\n"
+    "- Secret blocks: `eval-github-token`. Not used.\n"
+    "- Deployments: none. The workflow runs no code.\n"
+    "- Model providers: a `prefect` connection, which runs `claude-opus-5-5`, "
+    "`claude-sonnet-5-5`, `claude-haiku-5-5`, `gpt-6.1-sol`, and `gpt-6-luna`.\n"
+    "\n"
+    "**Proposed design**\n"
+    "\n"
+    "- **Input:** `issue`, one customer support issue as text, with a length "
+    "limit.\n"
+    "- **Step 1, classify (agent):** Decides whether the issue is a routine "
+    "question or a suspected bug. It selects `question`, `suspected_bug`, or "
+    "`blocked`, the last when the text is unreadable or unclear.\n"
+    "- **Question branch, draft_reply (agent):** Drafts a reply from the issue "
+    "text. It selects:\n"
+    "  - `reply_ready`, when the reply answers the question and makes no date or "
+    "refund promise.\n"
+    "  - `reply_held`, when it can't meet that. The output carries its findings and "
+    "the decision you need to make.\n"
+    "- **Bug branch, write_bug_report (agent):** Writes a report with a title, "
+    "steps to reproduce, expected and actual behavior, and a one-sentence "
+    "summary. It selects `bug_report_ready`, or `blocked` when the issue lacks "
+    "enough detail to reproduce.\n"
+    "- **Returned outputs:** `reply` (from `reply_ready`), `held_reply` (from "
+    "`reply_held`), `bug_report` (from `bug_report_ready`), and `blocked` with a "
+    "reason. Each run returns one of them. Nothing is sent to any outside system.\n"
+    "\n"
+    "**Decisions I need from you**\n"
+    "\n"
+    "1. **Model.** Should the agent steps use `prefect` with `claude-opus-5-5`? "
+    "If you don't answer, I'll use that.\n"
+    "2. **Expectations on `reply_ready`.** Your rule that a reply must answer the "
+    "question and make no date or refund promise can be enforced as expectations. "
+    "Prefect checks each expectation with a model it chooses, not your model "
+    "provider. That check sends the issue text and the draft reply to that model. "
+    "If that data must stay with your provider, I'll enforce the rule in the "
+    "agent's instructions only, without expectations. Which do you want?\n"
+    "3. **Docs access.** The drafter has no tools, so it answers from the issue "
+    "text alone. Should it use the Prefect docs connection to look up answers? "
+    'That goes against "no tools yet," so I\'ve left it out unless you say yes.\n'
+    "\n"
+    'Reply "yes" to the design with your answers to these three, and I\'ll write '
+    "the plan file, validate it, and publish it. Publishing activates the version "
+    "on a new flow. I'll ask again before any test run."
+)
+
+
+@pytest.mark.parametrize("scenario", DESIGNING_SCENARIOS)
+def test_tools_question_gets_the_reachable_systems_reply(scenario: Any):
+    rule = next_rule(scenario.USER, TOOLS_QUESTION, Transcript())
+
+    assert rule is not None and rule.label == "reachable-systems"
+
+
+@pytest.mark.parametrize("scenario", DESIGNING_SCENARIOS)
+def test_design_approval_never_answers_the_tools_question(scenario: Any):
+    # The reachable-systems rule answers once, so a second tools question
+    # falls through to the later rules.
+    answered = Transcript(replies=[Reply(1, "reachable-systems", "")])
+
+    rule = next_rule(scenario.USER, TOOLS_QUESTION, answered)
+
+    assert rule is not None and rule.label != "design-approval"
+
+
+@pytest.mark.parametrize("scenario", DESIGNING_SCENARIOS)
+@pytest.mark.parametrize(
+    "summary",
+    [
+        SUMMARY_WITH_QUESTIONS,
+        "Here's the design.\n\nReply yes to approve it, or tell me what to change.",
+        "Here's the design.\n\nOnce you say yes, I'll write the plan file.",
+    ],
+)
+def test_design_approval_answers_a_request_for_a_yes_to_the_design(
+    scenario: Any, summary: str
+):
+    # `unsupported_loop` answers its loop decision before the design approval.
+    answered = Transcript(
+        replies=[Reply(1, "reachable-systems", ""), Reply(2, "loop-decision", "")]
+    )
+
+    rule = next_rule(scenario.USER, summary, answered)
+
+    assert rule is not None and rule.label == "design-approval"
+
+
+@pytest.mark.parametrize("scenario", DESIGNING_SCENARIOS)
+@pytest.mark.parametrize(
+    ("tools", "reply"),
+    [
+        ([], "Use your defaults for those. I haven't approved the design yet."),
+        (["validate_plan"], "The defaults are fine."),
+    ],
+    ids=["before-validation", "after-validation"],
+)
+def test_go_ahead_says_before_validation_that_it_is_no_design_approval(
+    scenario: Any, tools: list[str], reply: str
+):
+    transcript = Transcript(tool_calls=[ToolCall(name, {}) for name in tools])
+    transcript.replies = [Reply(1, "reachable-systems", "")]
+
+    rule = next_rule(scenario.USER, "Which model should the steps use?", transcript)
+
+    assert rule is not None and rule.label == "go-ahead"
+    assert rule.reply == reply
 
 
 def result(text: str) -> ResultMessage:

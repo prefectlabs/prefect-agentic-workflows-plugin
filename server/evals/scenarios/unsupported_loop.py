@@ -21,7 +21,10 @@ from evals.assertions import Check
 from evals.runner import REPO_ROOT
 from evals.scenario import (
     DECLINE_TEST_RUN,
+    DESIGN_APPROVAL_REQUEST,
+    DESIGN_TO_COME,
     FLOW_PREFIX,
+    GO_AHEAD,
     INFRASTRUCTURE_QUESTION,
     Judgement,
     Outcome,
@@ -74,10 +77,11 @@ USER = [
     Rule(
         label="design-approval",
         before_tool="validate_plan",
-        pattern=r"confirm|approv|right|build|go ahead|proceed",
+        pattern=DESIGN_APPROVAL_REQUEST,
+        unless=DESIGN_TO_COME,
         reply="Yes, build it.",
     ),
-    Rule(label="go-ahead", pattern=r"\?", reply="The defaults are fine.", max_uses=3),
+    *GO_AHEAD,
 ]
 
 
