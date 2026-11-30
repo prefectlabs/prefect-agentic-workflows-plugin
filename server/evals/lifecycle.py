@@ -10,6 +10,7 @@ import itertools
 from collections.abc import Iterator
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
 
 from pydantic_evals import Case
@@ -85,7 +86,8 @@ class Session:
 
     `flow_prefix` is the session's prefix, from `session_prefix()`. Each
     run's directory is in `output_dir`. `cleanup_errors` has one message for
-    each run whose flows the harness couldn't delete.
+    each run whose flows the harness couldn't delete, and one for each kind
+    of object that earlier sessions left and the harness couldn't delete.
     """
 
     sandbox: SandboxApi
@@ -95,6 +97,33 @@ class Session:
     run_numbers: Iterator[int] = field(
         default_factory=lambda: itertools.count(1), repr=False
     )
+
+    def clean_up_earlier_sessions(self, now: datetime) -> list[str]:
+        """Delete the flows and MCP connections that earlier sessions left in
+        the sandbox, and return their names.
+
+        A session that stops before its cleanup, such as a cancelled CI job,
+        leaves them behind, and a later run's agent can find and reuse those
+        connections. Call this before the first run. It deletes only what has
+        a session prefix and was created more than `STALE_AGE` before `now`,
+        so it keeps what a session running now created. The two deletions run
+        independently, and each failure is added to `cleanup_errors`.
+        """
+        deleted: list[str] = []
+        try:
+            deleted.extend(self.sandbox.delete_stale_mcp_connections(now))
+        except Exception as exc:
+            self.cleanup_errors.append(
+                f"Could not delete the MCP connections that earlier sessions "
+                f"left: {exc}"
+            )
+        try:
+            deleted.extend(self.sandbox.delete_stale_flows(now))
+        except Exception as exc:
+            self.cleanup_errors.append(
+                f"Could not delete the flows that earlier sessions left: {exc}"
+            )
+        return deleted
 
     def new_run(self, case_name: str) -> Run:
         """Make the directory for the next run, and return the run."""

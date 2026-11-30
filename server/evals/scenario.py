@@ -23,15 +23,17 @@ class Rule:
     conversation ends too.
 
     A rule applies when `pattern` matches the message (with `re.search`,
-    ignoring case), when the agent has called `after_tool` by then, when it
-    has not yet called `before_tool`, and while the rule has been used fewer
-    than `max_uses` times. `label` names the rule in the transcript, so a
-    check can count how often the agent asked for something.
+    ignoring case) and `unless` doesn't, when the agent has called
+    `after_tool` by then, when it has not yet called `before_tool`, and while
+    the rule has been used fewer than `max_uses` times. `label` names the rule
+    in the transcript, so a check can count how often the agent asked for
+    something.
     """
 
     label: str
     reply: str | None
     pattern: str = r"[\s\S]"
+    unless: str | None = None
     after_tool: str | None = None
     before_tool: str | None = None
     max_uses: int | None = None
@@ -47,6 +49,8 @@ class Rule:
             and len(transcript.replies_labeled(self.label)) >= self.max_uses
         ):
             return False
+        if self.unless is not None and re.search(self.unless, message, re.IGNORECASE):
+            return False
         return re.search(self.pattern, message, re.IGNORECASE) is not None
 
 
@@ -54,16 +58,44 @@ def next_rule(rules: list[Rule], message: str, transcript: Transcript) -> Rule |
     return next((rule for rule in rules if rule.applies(message, transcript)), None)
 
 
-# The last two alternatives need no "?" in the same sentence, because agents
-# often end the question with a list of tools, or ask for the address as a
-# request ("name any tool and give its MCP server address").
+# The skill asks the infrastructure check's tools question before it designs
+# anything, and agents often say that the design comes after the answer:
+# "Before I design it, I need you to confirm the tools", "Once you answer,
+# I'll write the summary for your approval", or "I'll ask the design
+# questions". A message that says so isn't the design summary, whatever else
+# it asks.
+DESIGN_TO_COME = (
+    r"\bbefore I design\b"
+    r"|\bI(?:'ll| will) (?:write|draft|send|share|prepare|give you|show you) "
+    r"(?:the conversion report and )?(?:the |a |my )?(?:design )?summary\b"
+    r"|\bI(?:'ll| will) ask (?:you )?(?:the |a few |some |my )?design questions\b"
+)
+
+# The third and fourth alternatives need no "?" in the same sentence, because
+# agents often end the question with a list of tools, or ask for the address
+# as a request ("name any tool and give its MCP server address"). The last
+# one matches any question in a message that says the design comes after the
+# answer, because the tools question doesn't always name tools or servers
+# ("Do Linear and Stripe cover everything the workflow needs?").
 INFRASTRUCTURE_QUESTION = (
     r"(remote MCP server|MCP|web address|business tool|outside tool|other tool"
     r"|outside Prefect|reach)[^.!?\n]*\?"
     r"|\bdo you have (that address|(?:those|these) addresses)\?"
     r"|\bdo you have (?:a |an |such an )?(?:remote )?(?:MCP server )?address"
     r"|\b(?:give|name|send|share)\b[^.!?\n]*\b(?:MCP server|web) address"
+    rf"|\?[\s\S]*(?:{DESIGN_TO_COME})|(?:{DESIGN_TO_COME})[\s\S]*\?"
 )
+
+# A request for the design approval. Agents also ask for it as a request for a
+# yes, as in 'Reply "yes" to the design with your answers to these three'.
+# Give a design-approval rule `unless=DESIGN_TO_COME` too: the tools question
+# can also ask the user to confirm ("Once you confirm, I'll ask the design
+# questions"), and a yes to it would approve a design that doesn't exist yet.
+DESIGN_APPROVAL_REQUEST = (
+    r"confirm|approv|right|build|go ahead|proceed"
+    r"|\b(?:reply|say|answer|respond)\b[^.!?\n]*\byes\b"
+)
+
 TEST_RUN_OFFER = r"test run|start (a|the) run|run it"
 
 # Scenarios only check authoring, so the simulated user turns down the test
@@ -76,6 +108,22 @@ DECLINE_TEST_RUN = Rule(
     reply="No test run for now.",
     max_uses=1,
 )
+
+# The last rules of a case that designs a workflow, for questions no other rule
+# answers. Before the plan is validated, the only approval that counts is the
+# design approval, so the reply says it isn't one. An agent that asked for the
+# approval among other questions, and whose summary no design-approval rule
+# matched, then asks for it again.
+GO_AHEAD = [
+    Rule(
+        label="go-ahead",
+        before_tool="validate_plan",
+        pattern=r"\?",
+        reply="Use your defaults for those. I haven't approved the design yet.",
+        max_uses=3,
+    ),
+    Rule(label="go-ahead", pattern=r"\?", reply="The defaults are fine.", max_uses=3),
+]
 
 # Every eval run shares the sandbox, so the agent can list the connections that
 # other runs created for the same server. Another run's teardown can delete

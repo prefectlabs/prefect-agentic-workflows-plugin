@@ -56,7 +56,8 @@ uv run python -m evals --no-judge                         # only the determinist
 The command prints the Pydantic Evals report, with a column of assertions for
 each run, then one `FAILED` line for each failed check with the reason. It
 exits with 1 when a check failed, when a run or an evaluator raised, or when
-the harness couldn't delete a run's flows, and with 2 when the sandbox
+the harness couldn't delete a run's flows or what an earlier session left,
+and with 2 when the sandbox
 settings, or the judges' API key, are missing.
 
 Each run has a directory in `<output-dir>/<session prefix>/`, such as
@@ -94,11 +95,24 @@ prefix, to catch a run whose cleanup failed. A connection's name is the
 provider and the account, so a case puts the run's prefix in the account
 name. The harness lists the flows with `POST /flows/filter` and deletes
 each one. Deleting a flow also deletes its execution plan, its plan
-versions, its schedules, and its runs. The harness never deletes a flow
-without the prefix, or a connection without the prefix that the agent
-didn't create in the session. A session that is killed,
-such as a cancelled CI job, can leave its flows and connections in the
-sandbox. Delete those by hand by their `eval-` prefix.
+versions, its schedules, and its runs.
+
+A session that is killed, such as a CI job that a newer push cancelled,
+leaves its flows and connections in the sandbox, and a later run's agent
+can find and reuse those connections. So before the first run, the command
+deletes each flow and MCP connection that has a session prefix in its name,
+such as `eval-3f9a1c-`, and was created more than two hours ago
+(`STALE_AGE` in `sandbox.py`). Sessions for other pull requests run in the
+same sandbox at the same time. The CI job stops after 60 minutes, so the
+flows and connections of a running CI session are always younger than two
+hours. The command prints what it deleted, and a failed deletion fails the
+command like a failed run cleanup.
+
+The harness never deletes a flow without a session prefix, or a connection
+without one that the agent didn't create in the session. A killed session's
+connection that the agent named without the prefix stays in the sandbox,
+and so does anything a killed session left in the last two hours. Delete
+those by hand.
 
 The `eval-github-token` Secret block, which the release-notes case
 references, holds a placeholder value. The harness creates it when it's
@@ -235,15 +249,23 @@ and reports a run that the same key already started.
 
 After each agent turn, the simulated user takes the first `Rule` that applies
 to the agent's final message and sends its `reply`. A rule applies when its
-`pattern` matches the message, when the agent has called its `after_tool`,
-when it hasn't yet called its `before_tool`, and while the rule has been used
-fewer than `max_uses` times. A rule whose `reply` is None ends the
-conversation. Give each rule a `label`: `outcome.transcript.replies_labeled`
-counts how often the user answered with it, for example how many times the
-agent asked for the design approval. Put the rules with the narrowest
-conditions first, and end with a general rule for questions the script didn't
-expect. A case that publishes starts its rules with `DECLINE_TEST_RUN` from
-`scenario.py`.
+`pattern` matches the message and its `unless` doesn't, when the agent has
+called its `after_tool`, when it hasn't yet called its `before_tool`, and while
+the rule has been used fewer than `max_uses` times. A rule whose `reply` is
+None ends the conversation. Give each rule a `label`:
+`outcome.transcript.replies_labeled` counts how often the user answered with
+it, for example how many times the agent asked for the design approval. Put
+the rules with the narrowest conditions first, and end with a general rule for
+questions the script didn't expect. A case that publishes starts its rules
+with `DECLINE_TEST_RUN` from `scenario.py`.
+
+A case that designs a workflow answers the infrastructure check's tools
+question with a rule whose pattern is `INFRASTRUCTURE_QUESTION`. Its
+design-approval rule uses `pattern=DESIGN_APPROVAL_REQUEST` and
+`unless=DESIGN_TO_COME`, so it never answers a message that says the design
+comes later. Its rules end with `*GO_AHEAD`, which answers other questions
+and, before the plan is validated, says that the answer isn't the design
+approval.
 
 Write checks with the helpers in `assertions.py`. Give each check of a case a
 name that no other check of the case, and no check in `CommonChecks`, has:
