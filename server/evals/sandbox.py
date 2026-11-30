@@ -5,17 +5,24 @@ the state of a run's flows after the conversation, and to delete the flows
 and MCP connections of a test session. Every flow the harness creates or
 deletes has a name that starts with the session's prefix. Every MCP
 connection it deletes has the prefix in its name, or was created by the
-agent in a run of the session. Other flows and connections in the workspace
-are never changed.
+agent in a run of the session.
+
+Before its first run, a session also deletes the flows and MCP connections
+that earlier sessions left, such as a CI job that was cancelled before its
+cleanup. It deletes only those with a session prefix in the name that were
+created more than `STALE_AGE` ago. Other flows and connections in the
+workspace are never changed.
 
 Deleting a flow also deletes its execution plan, its plan versions, its
 schedules, and its runs.
 """
 
 import os
+import re
 import secrets
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -41,6 +48,14 @@ PLACEHOLDER_SECRET_VALUE = "Bearer eval-placeholder-token"
 PAGE_SIZE = 200
 TIMEOUT_SECONDS = 30.0
 RUN_POLL_SECONDS = 5.0
+# A prefix from `session_prefix()`, anywhere in a name.
+SESSION_PREFIX_PATTERN = re.compile(r"\beval-[0-9a-f]{6}-")
+# The CI job's `timeout-minutes`. No session in CI runs longer than this.
+LONGEST_SESSION = timedelta(minutes=60)
+# Sessions for other pull requests run at the same time in the same sandbox,
+# so a session deletes only what is older than any running session.
+STALE_AGE = timedelta(hours=2)
+MCP_CONNECTIONS_PATH = "/agentic/mcp-connections"
 
 
 class SandboxConfigError(Exception):
@@ -244,16 +259,49 @@ class SandboxApi:
         before it raises `RuntimeError` for the ones it couldn't delete.
         """
         require_eval_prefix(prefix, "flows")
+        return self.delete_each("flows", "/flows", self.flows_with_prefix(prefix))
+
+    def delete_stale_flows(
+        self, now: datetime, min_age: timedelta = STALE_AGE
+    ) -> list[str]:
+        """Delete each flow that an earlier session left, and return their names.
+
+        A flow is deleted when its name starts with a session prefix, such as
+        `eval-3f9a1c-`, and it was created at least `min_age` before `now`.
+        `now` must have a time zone. Raises `ValueError` for a `min_age` that
+        isn't longer than `LONGEST_SESSION`, so a mistake can't delete the
+        flows of a session that is running. Tries every flow before it raises
+        `RuntimeError` for the ones it couldn't delete.
+        """
+        require_stale_age(min_age, "flows")
+        cutoff = now - min_age
+        stale = [
+            flow
+            for flow in self.flows_with_prefix("eval-")
+            if SESSION_PREFIX_PATTERN.match(flow["name"])
+            and created_before(flow, cutoff)
+        ]
+        return self.delete_each("flows", "/flows", stale)
+
+    def delete_each(
+        self, objects: str, path: str, items: list[dict[str, Any]]
+    ) -> list[str]:
+        """Delete each item at `{path}/{id}`, and return their names.
+
+        An item that is already gone counts as deleted, because another
+        session can delete it first. Tries every item before it raises
+        `RuntimeError` for the ones it couldn't delete.
+        """
         deleted: list[str] = []
         failed: list[str] = []
-        for flow in self.flows_with_prefix(prefix):
-            response = self.client.delete(f"/flows/{flow['id']}")
+        for item in items:
+            response = self.client.delete(f"{path}/{item['id']}")
             if response.is_success or response.status_code == 404:
-                deleted.append(flow["name"])
+                deleted.append(item["name"])
             else:
-                failed.append(f"{flow['name']} (HTTP {response.status_code})")
+                failed.append(f"{item['name']} (HTTP {response.status_code})")
         if failed:
-            raise RuntimeError(f"Could not delete these flows: {', '.join(failed)}")
+            raise RuntimeError(f"Could not delete these {objects}: {', '.join(failed)}")
         return deleted
 
     def flow_state(self, flow: dict[str, Any]) -> FlowState:
@@ -306,26 +354,37 @@ class SandboxApi:
         couldn't delete.
         """
         require_eval_prefix(prefix, "MCP connections")
-        deleted: list[str] = []
-        failed: list[str] = []
-        for connection in self.send("GET", "/agentic/mcp-connections").json():
-            if (
-                prefix not in connection["name"]
-                and connection["id"] not in connection_ids
-            ):
-                continue
-            response = self.client.delete(
-                f"/agentic/mcp-connections/{connection['id']}"
-            )
-            if response.is_success or response.status_code == 404:
-                deleted.append(connection["name"])
-            else:
-                failed.append(f"{connection['name']} (HTTP {response.status_code})")
-        if failed:
-            raise RuntimeError(
-                f"Could not delete these MCP connections: {', '.join(failed)}"
-            )
-        return deleted
+        matching = [
+            connection
+            for connection in self.send("GET", MCP_CONNECTIONS_PATH).json()
+            if prefix in connection["name"] or connection["id"] in connection_ids
+        ]
+        return self.delete_each("MCP connections", MCP_CONNECTIONS_PATH, matching)
+
+    def delete_stale_mcp_connections(
+        self, now: datetime, min_age: timedelta = STALE_AGE
+    ) -> list[str]:
+        """Delete each MCP connection that an earlier session left, and return
+        their names.
+
+        A connection is deleted when its name contains a session prefix, such
+        as `Linear (eval-3f9a1c-2-acme)`, and it was created at least
+        `min_age` before `now`. A connection that the agent named without the
+        prefix is kept, because only the session that created it has its ID.
+        `now` must have a time zone. Raises `ValueError` for a `min_age` that
+        isn't longer than `LONGEST_SESSION`, so a mistake can't delete the
+        connections of a session that is running. Tries every connection
+        before it raises `RuntimeError` for the ones it couldn't delete.
+        """
+        require_stale_age(min_age, "MCP connections")
+        cutoff = now - min_age
+        stale = [
+            connection
+            for connection in self.send("GET", MCP_CONNECTIONS_PATH).json()
+            if SESSION_PREFIX_PATTERN.search(connection["name"])
+            and created_before(connection, cutoff)
+        ]
+        return self.delete_each("MCP connections", MCP_CONNECTIONS_PATH, stale)
 
 
 def require_eval_prefix(prefix: str, objects: str) -> None:
@@ -335,3 +394,25 @@ def require_eval_prefix(prefix: str, objects: str) -> None:
     """
     if not prefix.startswith("eval-") or len(prefix) <= len("eval-"):
         raise ValueError(f"Refusing to delete {objects} with the prefix {prefix!r}.")
+
+
+def require_stale_age(min_age: timedelta, objects: str) -> None:
+    """Raise `ValueError` unless `min_age` is longer than `LONGEST_SESSION`.
+
+    A mistake can then never delete the `objects` of a CI session that is
+    running.
+    """
+    if min_age <= LONGEST_SESSION:
+        raise ValueError(
+            f"Refusing to delete {objects} created less than {min_age} ago. A "
+            f"session can run for {LONGEST_SESSION}."
+        )
+
+
+def created_before(item: dict[str, Any], cutoff: datetime) -> bool:
+    """Return whether the API object `item` was created before `cutoff`.
+
+    An object without a `created` time is never counted as created before.
+    """
+    created = item.get("created")
+    return created is not None and datetime.fromisoformat(created) < cutoff

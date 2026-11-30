@@ -1,6 +1,7 @@
 """Tests for the per-run setup and cleanup, with Pydantic Evals and a stub sandbox."""
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +11,7 @@ from pydantic_evals import Case, Dataset
 from evals.evaluators import CommonChecks
 from evals.lifecycle import Session, current_run
 from evals.record import ToolCall, Transcript
-from evals.sandbox import Credentials, SandboxApi
+from evals.sandbox import STALE_AGE, Credentials, SandboxApi
 from evals.scenario import Outcome, ScenarioInputs
 
 SESSION_PREFIX = "eval-abc123-"
@@ -206,6 +207,42 @@ async def test_a_failed_cleanup_is_recorded_and_the_evaluation_continues(
         f"{SESSION_PREFIX}1-",
         f"{SESSION_PREFIX}2-",
     ]
+
+
+class StaleSandbox(RecordingSandbox):
+    """Has stale flows, and fails to delete its stale MCP connections."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stale_cutoffs: list[datetime] = []
+
+    def delete_stale_mcp_connections(
+        self, now: datetime, min_age: timedelta = STALE_AGE
+    ) -> list[str]:
+        self.stale_cutoffs.append(now - min_age)
+        raise RuntimeError("Could not delete these MCP connections: Linear (HTTP 500)")
+
+    def delete_stale_flows(
+        self, now: datetime, min_age: timedelta = STALE_AGE
+    ) -> list[str]:
+        self.stale_cutoffs.append(now - min_age)
+        return ["eval-53424d-18-digest"]
+
+
+def test_cleaning_up_earlier_sessions_records_each_failure(tmp_path: Path):
+    sandbox = StaleSandbox()
+    current = session(tmp_path, sandbox)
+    now = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+
+    deleted = current.clean_up_earlier_sessions(now)
+
+    # A failed connection deletion doesn't stop the flow deletion.
+    assert deleted == ["eval-53424d-18-digest"]
+    assert current.cleanup_errors == [
+        "Could not delete the MCP connections that earlier sessions left: "
+        "Could not delete these MCP connections: Linear (HTTP 500)"
+    ]
+    assert sandbox.stale_cutoffs == [now - STALE_AGE, now - STALE_AGE]
 
 
 def test_current_run_outside_a_case():

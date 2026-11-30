@@ -3,6 +3,7 @@
 import json
 import re
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -19,6 +20,7 @@ from evals.sandbox import (
 )
 
 PREFIX = "eval-abc123-"
+NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
 BLOCK_PATH = "/block_types/slug/secret/block_documents/name/eval-github-token"
 
 
@@ -142,6 +144,138 @@ def test_delete_mcp_connections_refuses_a_prefix_without_a_session_id(
 ):
     with pytest.raises(ValueError, match="Refusing to delete MCP connections"):
         sandbox.delete_mcp_connections(prefix, [])
+
+
+def created(age: timedelta) -> str:
+    """Return the `created` time of an object made `age` before `NOW`, as Cloud
+    writes it."""
+    return (NOW - age).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def stale_connection(connection_id: str, name: str, age: timedelta) -> dict[str, str]:
+    return {"id": connection_id, "name": name, "created": created(age)}
+
+
+def test_delete_stale_mcp_connections_deletes_an_old_connection_of_another_session(
+    api: respx.MockRouter, sandbox: SandboxApi
+):
+    api.get("/agentic/mcp-connections").respond(
+        200,
+        json=[
+            stale_connection("1", "Linear (eval-53424d-18-acme)", timedelta(days=5)),
+            stale_connection(
+                "2", "BigQuery (eval-53424d-20-bq-agent)", timedelta(hours=2, minutes=1)
+            ),
+        ],
+    )
+    # Another session deleted the second connection first.
+    first = api.delete("/agentic/mcp-connections/1").respond(204)
+    second = api.delete("/agentic/mcp-connections/2").respond(404)
+
+    deleted = sandbox.delete_stale_mcp_connections(NOW)
+
+    assert deleted == [
+        "Linear (eval-53424d-18-acme)",
+        "BigQuery (eval-53424d-20-bq-agent)",
+    ]
+    assert first.called
+    assert second.called
+
+
+def test_delete_stale_mcp_connections_keeps_a_connection_of_a_running_session(
+    api: respx.MockRouter, sandbox: SandboxApi
+):
+    api.get("/agentic/mcp-connections").respond(
+        200,
+        json=[
+            stale_connection("1", "Linear (eval-53424d-18-acme)", timedelta(hours=3)),
+            stale_connection("2", "Linear (eval-9f8e7d-3-acme)", timedelta(minutes=50)),
+        ],
+    )
+    api.delete("/agentic/mcp-connections/1").respond(204)
+    running = api.delete("/agentic/mcp-connections/2").respond(204)
+
+    deleted = sandbox.delete_stale_mcp_connections(NOW)
+
+    assert deleted == ["Linear (eval-53424d-18-acme)"]
+    assert not running.called
+
+
+@pytest.mark.parametrize(
+    "connection",
+    [
+        stale_connection("1", "Linear (eddie)", timedelta(days=30)),
+        stale_connection("1", "Stripe (eval-acme)", timedelta(days=30)),
+        stale_connection("1", "Stripe (EVAL-53424D-18-acme)", timedelta(days=30)),
+        {"id": "1", "name": "Linear (eval-53424d-18-acme)"},
+    ],
+    ids=["no-prefix", "no-session-id", "upper-case", "no-created-time"],
+)
+def test_delete_stale_mcp_connections_keeps_a_connection_no_session_made(
+    api: respx.MockRouter, sandbox: SandboxApi, connection: dict[str, str]
+):
+    api.get("/agentic/mcp-connections").respond(200, json=[connection])
+    delete = api.delete("/agentic/mcp-connections/1").respond(204)
+
+    assert sandbox.delete_stale_mcp_connections(NOW) == []
+    assert not delete.called
+
+
+def test_delete_stale_mcp_connections_tries_every_connection_before_it_raises(
+    api: respx.MockRouter, sandbox: SandboxApi
+):
+    api.get("/agentic/mcp-connections").respond(
+        200,
+        json=[
+            stale_connection("1", "Linear (eval-53424d-18-acme)", timedelta(days=1)),
+            stale_connection("2", "Stripe (eval-53424d-18-acme)", timedelta(days=1)),
+        ],
+    )
+    api.delete("/agentic/mcp-connections/1").respond(500)
+    second = api.delete("/agentic/mcp-connections/2").respond(204)
+
+    with pytest.raises(RuntimeError, match=r"connections: Linear \(.*\) \(HTTP 500\)$"):
+        sandbox.delete_stale_mcp_connections(NOW)
+    assert second.called
+
+
+def test_delete_stale_flows_deletes_only_old_flows_with_a_session_prefix(
+    api: respx.MockRouter, sandbox: SandboxApi
+):
+    old = timedelta(days=5)
+    filter_route = api.post("/flows/filter").respond(
+        200,
+        json=[
+            {"id": "1", "name": "eval-53424d-18-digest", "created": created(old)},
+            {
+                "id": "2",
+                "name": "eval-9f8e7d-3-digest",
+                "created": created(timedelta(minutes=50)),
+            },
+            {"id": "3", "name": "team-eval-53424d-digest", "created": created(old)},
+            {"id": "4", "name": "eval-digest", "created": created(old)},
+        ],
+    )
+    delete_route = api.delete(url__regex=r"/flows/(?P<flow_id>[^/]+)$").respond(204)
+
+    deleted = sandbox.delete_stale_flows(NOW)
+
+    assert deleted == ["eval-53424d-18-digest"]
+    body = json.loads(filter_route.calls[0].request.content)
+    assert body["flows"] == {"name": {"like_": "eval-"}}
+    assert [
+        call.request.url.path.rsplit("/", 1)[-1] for call in delete_route.calls
+    ] == ["1"]
+
+
+@pytest.mark.parametrize("min_age", [timedelta(0), timedelta(minutes=60)])
+def test_the_stale_deletes_refuse_an_age_a_running_session_can_reach(
+    sandbox: SandboxApi, min_age: timedelta
+):
+    with pytest.raises(ValueError, match="Refusing to delete flows"):
+        sandbox.delete_stale_flows(NOW, min_age)
+    with pytest.raises(ValueError, match="Refusing to delete MCP connections"):
+        sandbox.delete_stale_mcp_connections(NOW, min_age)
 
 
 def test_snapshot_reads_each_flow_by_its_name_without_the_prefix(
