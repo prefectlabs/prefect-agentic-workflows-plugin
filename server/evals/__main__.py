@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
 from evals import summary
@@ -109,7 +110,7 @@ async def evaluate(args: argparse.Namespace, credentials: Credentials) -> int:
     """Run the dataset, print the report, and return the exit code.
 
     Returns 1 when a check failed, a run or an evaluator raised, or a flow
-    of the session could not be deleted.
+    or MCP connection of this session or an earlier one could not be deleted.
     """
     flow_prefix = session_prefix()
     output_dir = args.output_dir or Path(tempfile.mkdtemp(prefix="evals-"))
@@ -117,6 +118,12 @@ async def evaluate(args: argparse.Namespace, credentials: Credentials) -> int:
     session = Session(sandbox, flow_prefix, output_dir / flow_prefix.rstrip("-"))
     print(f"Writing transcripts to {session.output_dir}")
     try:
+        # The agent lists the workspace's MCP connections, and reuses one
+        # for the same server and account, so it mustn't find another
+        # session's.
+        left = session.clean_up_earlier_sessions(datetime.now(UTC))
+        if left:
+            print(f"Deleted what earlier sessions left: {', '.join(left)}")
         dataset = build_dataset(args.cases, judge_model(args))
         report = await dataset.evaluate(
             scenario_task(args.model),

@@ -1,6 +1,7 @@
 """Tests for `python -m evals`, with the sandbox and the agent replaced by stubs."""
 
 import os
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -10,7 +11,7 @@ from support import API_KEY, WORKSPACE_API_URL
 from evals import __main__ as cli
 from evals.lifecycle import current_run
 from evals.record import Transcript
-from evals.sandbox import Credentials, SandboxApi
+from evals.sandbox import STALE_AGE, Credentials, SandboxApi
 from evals.scenario import Outcome, ScenarioInputs
 
 
@@ -93,10 +94,24 @@ class StubSandbox(SandboxApi):
     def __init__(self, credentials: Credentials) -> None:
         super().__init__(credentials)
         self.deleted_prefixes: list[str] = []
+        # The time of each stale deletion, and how many prefixes were deleted
+        # before it.
+        self.stale_deletions: list[tuple[datetime, int]] = []
         StubSandbox.instances.append(self)
 
     def delete_flows_with_prefix(self, prefix: str) -> list[str]:
         self.deleted_prefixes.append(prefix)
+        return []
+
+    def delete_stale_flows(
+        self, now: datetime, min_age: timedelta = STALE_AGE
+    ) -> list[str]:
+        self.stale_deletions.append((now, len(self.deleted_prefixes)))
+        return []
+
+    def delete_stale_mcp_connections(
+        self, now: datetime, min_age: timedelta = STALE_AGE
+    ) -> list[str]:
         return []
 
     def delete_mcp_connections(
@@ -148,6 +163,10 @@ def test_main_writes_the_summary_and_fails_when_a_check_fails(
     assert "LLM judges: off." in text
     assert "the agent's first question is the infrastructure check" in text
     sandbox = StubSandbox.instances[-1]
+    # What earlier sessions left is deleted once, before any run's cleanup.
+    [(now, prefixes_deleted_before)] = sandbox.stale_deletions
+    assert now.tzinfo is not None
+    assert prefixes_deleted_before == 0
     session_prefix = sandbox.deleted_prefixes[-1]
     assert sorted(sandbox.deleted_prefixes) == [
         session_prefix,
