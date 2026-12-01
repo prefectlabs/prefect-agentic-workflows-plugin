@@ -202,9 +202,15 @@ def test_renewal_example_runs_each_step_for_each_account_and_joins_by_key():
     # output reaches each item whole, keyed by account.
     assert ("read_usage", "usage_read", "write_brief") in graph.node_edges(plan)
     assert mapped["write_brief"] == {"input": "usage", "concurrency": 5}
-    tickets = nodes["write_brief"]["inputs"]["tickets"]["schema"]
-    assert tickets["type"] == "object"
-    assert "additionalProperties" in tickets
+    tickets = nodes["write_brief"]["inputs"]["tickets"]
+    assert tickets["schema"]["type"] == "object"
+    assert "additionalProperties" in tickets["schema"]
+    # When every ticket read selects `blocked`, the tickets output is skipped.
+    # The brief still runs for each account and selects `blocked`.
+    assert tickets["expects"]["cardinality"] == "zero_or_one"
+    assert nodes["write_brief"]["orchestration"]["evaluate_when"] == (
+        "all_reachable_terminal"
+    )
     # Each mapped output that the brief reads carries the key it joins on.
     for node_id, output in (
         ("read_usage", "usage_read"),

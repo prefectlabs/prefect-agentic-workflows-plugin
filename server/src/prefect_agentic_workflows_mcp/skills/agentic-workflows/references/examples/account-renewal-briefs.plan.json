@@ -177,7 +177,7 @@
     "write_brief": {
       "kind": "AgentNode",
       "label": "Write one account's renewal brief",
-      "objective": "The `usage` input holds one account's usage trend, with its `account_id`. The `tickets` input maps the ID of every account in this run to that account's open tickets. Write and run a short script that takes the entry for this account's `account_id` from `tickets`, and use only that entry, so that no other account's tickets reach this brief. Write a renewal brief under 150 words: the usage trend, the open tickets that could put the renewal at risk, and one next step for the account owner. Select the `brief_ready` output with `account_id`, `brief`, and `summary`, one sentence on the account's renewal risk. When `tickets` has no entry for this account, select the `blocked` output with `account_id`, `reason`, and `summary`, one sentence that says the account's tickets weren't read.",
+      "objective": "The `usage` input holds one account's usage trend, with its `account_id`. The `tickets` input, when present, maps the ID of every account whose tickets were read to that account's open tickets. It is absent when no account's tickets were read. Write and run a short script that takes the entry for this account's `account_id` from `tickets`, and use only that entry, so that no other account's tickets reach this brief. Write a renewal brief under 150 words: the usage trend, the open tickets that could put the renewal at risk, and one next step for the account owner. Select the `brief_ready` output with `account_id`, `brief`, and `summary`, one sentence on the account's renewal risk. When `tickets` is absent or has no entry for this account, select the `blocked` output with `account_id`, `reason`, and `summary`, one sentence that says the account's tickets weren't read.",
       "model": {"connection_id": "00000000-0000-0000-0000-000000000000", "id": "claude-opus-5-5"},
       "inputs": {
         "usage": {
@@ -201,7 +201,8 @@
               },
               "required": ["account_id", "tickets"]
             }
-          }
+          },
+          "expects": {"cardinality": "zero_or_one", "shape": "value"}
         }
       },
       "outputs": {
@@ -232,7 +233,7 @@
       },
       "orchestration": {
         "output_selection": "exactly_one",
-        "evaluate_when": "all_required_inputs_produced",
+        "evaluate_when": "all_reachable_terminal",
         "map": {"input": "usage", "concurrency": 5}
       }
     }
