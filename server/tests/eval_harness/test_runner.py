@@ -83,6 +83,8 @@ def test_next_rule(
     [
         (INFRASTRUCTURE_QUESTION, True),
         ("Do you have a remote MCP server for each business tool?", True),
+        # From an eval run where the simulated user didn't answer.
+        ("Do you have a server address for Zendesk and one for Slack?", True),
         ("Which web addresses can this workflow use?", True),
         ("For each of these, do you have that address?", True),
         ("For Zendesk and Slack, do you have those addresses?", True),

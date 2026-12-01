@@ -81,7 +81,7 @@ INFRASTRUCTURE_QUESTION = (
     r"(remote MCP server|MCP|web address|business tool|outside tool|other tool"
     r"|outside Prefect|reach)[^.!?\n]*\?"
     r"|\bdo you have (that address|(?:those|these) addresses)\?"
-    r"|\bdo you have (?:a |an |such an )?(?:remote )?(?:MCP server )?address"
+    r"|\bdo you have (?:a |an |such an )?(?:remote )?(?:(?:MCP )?server )?address"
     r"|\b(?:give|name|send|share)\b[^.!?\n]*\b(?:MCP server|web) address"
     rf"|\?[\s\S]*(?:{DESIGN_TO_COME})|(?:{DESIGN_TO_COME})[\s\S]*\?"
 )

@@ -133,8 +133,10 @@ requirements, and writes a bug report for a suspected bug.
 
 Judge only two things. First, each node output with no outgoing edge is named
 for what happened when the run ended there, not for the data it carries or
-for a step. `reply_held`, `bug_reported`, `reply_ready`, `bug_report_ready`,
-`drafted`, `passed`, `failed`, and `blocked` are examples that pass. A name
+for a step. Judge the output's own name, not the name of its node: for the
+output `reported` of a node named `bug_report`, judge `reported`.
+`reply_held`, `bug_reported`, `reply_ready`, `bug_report_ready`, `drafted`,
+`passed`, `failed`, and `blocked` are examples that pass. A name
 that pairs the data with what became of it, such as `bug_report_ready`, says
 what happened and passes. Only a name of the data or the step alone, such as
 `bug_report`, `draft`, or `output`, fails. Plan
