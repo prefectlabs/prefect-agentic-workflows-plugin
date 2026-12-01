@@ -271,6 +271,11 @@ npx skills add prefectlabs/prefect-agentic-workflows-plugin
 The `skills` CLI asks which agents to install the skill for. Add `--global` to
 install it for your user instead of the current project.
 
+An installed copy doesn't change when the skill does. Update it with
+`npx skills update`, or copy a skill you installed by hand again. The server's
+instructions name the schema version that the current skill is written for, so
+your agent can tell you when its copy is out of date.
+
 To install the skill by hand, copy `skills/agentic-workflows/` into your
 agent's skills directory. For Claude Code, that is `~/.claude/skills/` for
 every project or `.claude/skills/` in one project:

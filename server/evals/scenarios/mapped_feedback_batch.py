@@ -23,7 +23,6 @@ Expected results:
 
 import json
 import re
-from typing import Any
 
 from evals import assertions, graph
 from evals.assertions import Check
@@ -78,30 +77,12 @@ USER = [
 ID_KEY = re.compile(r"^\$(\.[A-Za-z0-9_-]+)*\.[A-Za-z0-9_-]*id$", re.IGNORECASE)
 
 
-def node_map(node: dict[str, Any]) -> dict[str, Any] | None:
-    """Return a node's `orchestration.map`, or None when the node isn't mapped."""
-    orchestration = node.get("orchestration")
-    if not isinstance(orchestration, dict):
-        return None
-    found = orchestration.get("map")
-    return found if isinstance(found, dict) else None
-
-
-def mapped_nodes(plan: graph.Plan) -> dict[str, dict[str, Any]]:
-    """Return the `map` of each mapped agent node, by node ID."""
-    return {
-        node_id: found
-        for node_id, node in graph.nodes(plan).items()
-        if node.get("kind") == "AgentNode" and (found := node_map(node)) is not None
-    }
-
-
 def check_maps_the_list(plan: graph.Plan) -> Check:
     """Check that an agent node maps one of the inputs it declares."""
     nodes = graph.nodes(plan)
     mapped = {
         node_id: found.get("input")
-        for node_id, found in mapped_nodes(plan).items()
+        for node_id, found in graph.mapped_nodes(plan).items()
         if found.get("input") in (nodes[node_id].get("inputs") or {})
     }
     return Check(
@@ -113,7 +94,9 @@ def check_maps_the_list(plan: graph.Plan) -> Check:
 
 def check_keyed_by_id(plan: graph.Plan) -> Check:
     """Check that each mapped node keys its items by an ID field."""
-    keys = {node_id: found.get("key") for node_id, found in mapped_nodes(plan).items()}
+    keys = {
+        node_id: found.get("key") for node_id, found in graph.mapped_nodes(plan).items()
+    }
     passed = bool(keys) and all(
         isinstance(key, str) and ID_KEY.match(key) for key in keys.values()
     )
@@ -130,7 +113,7 @@ def check_gathered_inputs_take_objects(plan: graph.Plan) -> Check:
     A mapped node's output reaches later nodes as one object keyed by item, and
     `validate_plan` doesn't compare the schemas of node-to-node edges.
     """
-    mapped = set(mapped_nodes(plan))
+    mapped = set(graph.mapped_nodes(plan))
     nodes = graph.nodes(plan)
     wrong = []
     for edge in graph.edges(plan):

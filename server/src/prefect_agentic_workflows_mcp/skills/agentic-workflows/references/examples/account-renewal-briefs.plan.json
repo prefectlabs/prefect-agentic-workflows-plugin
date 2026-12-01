@@ -1,0 +1,294 @@
+{
+  "kind": "ExecutionPlan",
+  "schema_version": "0.4",
+  "inputs": {
+    "month": {
+      "schema": {
+        "type": "string",
+        "title": "Renewal month",
+        "description": "The month whose contract renewals to brief, as YYYY-MM.",
+        "pattern": "^[0-9]{4}-[0-9]{2}$"
+      },
+      "required": true
+    }
+  },
+  "nodes": {
+    "list_renewals": {
+      "kind": "AgentNode",
+      "label": "List the month's renewals",
+      "objective": "Use the `crm` tools to list the accounts whose contracts renew in the month in the `month` input, given as YYYY-MM. Ask for at most 30 accounts, and only each account's ID and name. Select the `renewals` output with one entry for each account, with its `account_id` and `name`. When no account renews that month, select the `no_renewals` output with `summary`, one sentence that names the month. When the CRM tools fail or return an error, select the `blocked` output with `reason` and `summary`, one sentence that says why you couldn't list the renewals.",
+      "model": {"connection_id": "00000000-0000-0000-0000-000000000000", "id": "claude-opus-5-5"},
+      "mcp": {
+        "mcpServers": {
+          "crm": {"type": "connection", "connection_id": "00000000-0000-0000-0000-000000000000"}
+        }
+      },
+      "inputs": {
+        "month": {"schema": {"type": "string"}}
+      },
+      "outputs": {
+        "renewals": {
+          "schema": {
+            "type": "array",
+            "maxItems": 30,
+            "items": {
+              "type": "object",
+              "properties": {
+                "account_id": {"type": "string", "minLength": 1},
+                "name": {"type": "string"}
+              },
+              "required": ["account_id", "name"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "no_renewals": {
+          "schema": {
+            "type": "object",
+            "properties": {"summary": {"type": "string"}},
+            "required": ["summary"],
+            "additionalProperties": false
+          }
+        },
+        "blocked": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "reason": {"type": "string"},
+              "summary": {"type": "string"}
+            },
+            "required": ["reason", "summary"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "orchestration": {
+        "output_selection": "exactly_one",
+        "evaluate_when": "all_required_inputs_produced"
+      }
+    },
+    "read_usage": {
+      "kind": "AgentNode",
+      "label": "Read one account's usage",
+      "objective": "Read the account in the `account` input. Use the `analytics` tools to read the account's weekly active users for the 12 weeks before the first day of the month in the `month` input, in one call. Write and run a short script that computes the change from the first week to the last as a percentage, and use its answer. Select the `usage_read` output with the account's `account_id` and `usage`, two sentences on the trend that include the percentage. When the tools have no data for the account or return an error, select the `blocked` output with the `account_id`, `reason`, and `summary`, one sentence that says why you couldn't read the account's usage.",
+      "model": {"connection_id": "00000000-0000-0000-0000-000000000000", "id": "claude-opus-5-5"},
+      "mcp": {
+        "mcpServers": {
+          "analytics": {"type": "connection", "connection_id": "00000000-0000-0000-0000-000000000000"}
+        }
+      },
+      "inputs": {
+        "account": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "account_id": {"type": "string"},
+              "name": {"type": "string"}
+            },
+            "required": ["account_id", "name"]
+          }
+        },
+        "month": {"schema": {"type": "string"}}
+      },
+      "outputs": {
+        "usage_read": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "account_id": {"type": "string"},
+              "usage": {"type": "string"}
+            },
+            "required": ["account_id", "usage"],
+            "additionalProperties": false
+          }
+        },
+        "blocked": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "account_id": {"type": "string"},
+              "reason": {"type": "string"},
+              "summary": {"type": "string"}
+            },
+            "required": ["account_id", "reason", "summary"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "orchestration": {
+        "output_selection": "exactly_one",
+        "evaluate_when": "all_required_inputs_produced",
+        "map": {"input": "account", "key": "$.account_id", "concurrency": 5}
+      }
+    },
+    "read_tickets": {
+      "kind": "AgentNode",
+      "label": "Read one account's open tickets",
+      "objective": "Read the account in the `account` input. Use the `support` tools to list the account's open tickets in one call, at most 30, with only each ticket's ID, title, and priority. Select the `tickets_read` output with the account's `account_id` and `tickets`, two sentences on the open tickets that could put the renewal at risk, or one sentence that says there are none. When the tools return an error, select the `blocked` output with the `account_id`, `reason`, and `summary`, one sentence that says why you couldn't read the account's tickets.",
+      "model": {"connection_id": "00000000-0000-0000-0000-000000000000", "id": "claude-opus-5-5"},
+      "mcp": {
+        "mcpServers": {
+          "support": {"type": "connection", "connection_id": "00000000-0000-0000-0000-000000000000"}
+        }
+      },
+      "inputs": {
+        "account": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "account_id": {"type": "string"},
+              "name": {"type": "string"}
+            },
+            "required": ["account_id", "name"]
+          }
+        }
+      },
+      "outputs": {
+        "tickets_read": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "account_id": {"type": "string"},
+              "tickets": {"type": "string"}
+            },
+            "required": ["account_id", "tickets"],
+            "additionalProperties": false
+          }
+        },
+        "blocked": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "account_id": {"type": "string"},
+              "reason": {"type": "string"},
+              "summary": {"type": "string"}
+            },
+            "required": ["account_id", "reason", "summary"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "orchestration": {
+        "output_selection": "exactly_one",
+        "evaluate_when": "all_required_inputs_produced",
+        "map": {"input": "account", "key": "$.account_id", "concurrency": 5}
+      }
+    },
+    "write_brief": {
+      "kind": "AgentNode",
+      "label": "Write one account's renewal brief",
+      "objective": "The `usage` input holds one account's usage trend, with its `account_id`. The `tickets` input maps the ID of every account in this run to that account's open tickets. Write and run a short script that takes the entry for this account's `account_id` from `tickets`, and use only that entry, so that no other account's tickets reach this brief. Write a renewal brief under 150 words: the usage trend, the open tickets that could put the renewal at risk, and one next step for the account owner. Select the `brief_ready` output with `account_id`, `brief`, and `summary`, one sentence on the account's renewal risk. When `tickets` has no entry for this account, select the `blocked` output with `account_id`, `reason`, and `summary`, one sentence that says the account's tickets weren't read.",
+      "model": {"connection_id": "00000000-0000-0000-0000-000000000000", "id": "claude-opus-5-5"},
+      "inputs": {
+        "usage": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "account_id": {"type": "string"},
+              "usage": {"type": "string"}
+            },
+            "required": ["account_id", "usage"]
+          }
+        },
+        "tickets": {
+          "schema": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "account_id": {"type": "string"},
+                "tickets": {"type": "string"}
+              },
+              "required": ["account_id", "tickets"]
+            }
+          }
+        }
+      },
+      "outputs": {
+        "brief_ready": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "account_id": {"type": "string"},
+              "brief": {"type": "string"},
+              "summary": {"type": "string"}
+            },
+            "required": ["account_id", "brief", "summary"],
+            "additionalProperties": false
+          }
+        },
+        "blocked": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "account_id": {"type": "string"},
+              "reason": {"type": "string"},
+              "summary": {"type": "string"}
+            },
+            "required": ["account_id", "reason", "summary"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "orchestration": {
+        "output_selection": "exactly_one",
+        "evaluate_when": "all_required_inputs_produced",
+        "map": {"input": "usage", "concurrency": 5}
+      }
+    }
+  },
+  "edges": [
+    {
+      "id": "month_to_list_renewals",
+      "from": {"type": "plan_input", "input": "month"},
+      "to": {"node": "list_renewals", "input": "month"}
+    },
+    {
+      "id": "month_to_read_usage",
+      "from": {"type": "plan_input", "input": "month"},
+      "to": {"node": "read_usage", "input": "month"}
+    },
+    {
+      "id": "renewals_to_read_usage",
+      "from": {"type": "node_output", "node": "list_renewals", "output": "renewals"},
+      "to": {"node": "read_usage", "input": "account"}
+    },
+    {
+      "id": "renewals_to_read_tickets",
+      "from": {"type": "node_output", "node": "list_renewals", "output": "renewals"},
+      "to": {"node": "read_tickets", "input": "account"}
+    },
+    {
+      "id": "usage_read_to_write_brief",
+      "from": {"type": "node_output", "node": "read_usage", "output": "usage_read"},
+      "to": {"node": "write_brief", "input": "usage"}
+    },
+    {
+      "id": "tickets_read_to_write_brief",
+      "from": {"type": "node_output", "node": "read_tickets", "output": "tickets_read"},
+      "to": {"node": "write_brief", "input": "tickets"}
+    }
+  ],
+  "outputs": {
+    "briefs": {
+      "fields": {
+        "briefs": {
+          "schema": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "account_id": {"type": "string"},
+                "brief": {"type": "string"},
+                "summary": {"type": "string"}
+              },
+              "required": ["account_id", "brief", "summary"]
+            }
+          },
+          "source": {"type": "node_output", "node": "write_brief", "output": "brief_ready"}
+        }
+      },
+      "required": ["briefs"]
+    }
+  }
+}

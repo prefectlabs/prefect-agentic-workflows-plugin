@@ -16,8 +16,11 @@ from prefect_agentic_workflows_mcp.workspace_api import WorkspaceApi
 
 SERVER_NAME = "prefect-agentic-workflows"
 SKILL_NAME = "agentic-workflows"
+# The plan schema version that the packaged skill and its examples are written
+# for. The skill names it, so an agent can tell when its copy is out of date.
+SKILL_SCHEMA_VERSION = "0.4"
 
-INSTRUCTIONS = """\
+INSTRUCTIONS = f"""\
 Tools for authoring, publishing, and running Prefect Cloud execution plans.
 This server is alpha, so tool names, arguments, and results can change in any
 release.
@@ -35,7 +38,12 @@ connection, which runs Prefect's models with no API key. When the user hasn't
 picked a model, ask which to use; Prefect's models are the easiest start.
 
 This server provides the `agentic-workflows` skill, which explains how to
-design, publish, and debug execution plans with these tools.
+design, publish, and debug execution plans with these tools. The current skill
+says it is written for plan schema version {SKILL_SCHEMA_VERSION}. A copy of
+the skill that names an older version, or names none, is out of date. Tell the
+user to update it, with `npx skills update` when they installed it with the
+`skills` CLI. Until then, follow get_schema and validate_plan where they
+disagree with it.
 """
 
 

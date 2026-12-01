@@ -91,3 +91,21 @@ def find_cycle(plan: Plan) -> list[str]:
 def output_names(node: dict[str, Any]) -> list[str]:
     outputs = node.get("outputs")
     return list(outputs) if isinstance(outputs, dict) else []
+
+
+def node_map(node: dict[str, Any]) -> dict[str, Any] | None:
+    """Return a node's `orchestration.map`, or None when the node isn't mapped."""
+    orchestration = node.get("orchestration")
+    if not isinstance(orchestration, dict):
+        return None
+    found = orchestration.get("map")
+    return found if isinstance(found, dict) else None
+
+
+def mapped_nodes(plan: Plan) -> dict[str, dict[str, Any]]:
+    """Return the `map` of each mapped agent node, by node ID."""
+    return {
+        node_id: found
+        for node_id, node in nodes(plan).items()
+        if node.get("kind") == "AgentNode" and (found := node_map(node)) is not None
+    }

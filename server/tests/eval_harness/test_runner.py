@@ -24,6 +24,7 @@ from evals.sandbox import Credentials, SandboxApi
 from evals.scenario import Rule, ScenarioInputs, next_rule
 from evals.scenarios import (
     mapped_feedback_batch,
+    mapped_lead_replies,
     mcp_connection_service_identity,
     mcp_connection_setup,
     mcp_tool_list,
@@ -74,6 +75,7 @@ def test_next_rule(
         scheduled_edit,
         unsupported_loop,
         mapped_feedback_batch,
+        mapped_lead_replies,
     ],
 )
 @pytest.mark.parametrize(

@@ -2,8 +2,9 @@
 
 The examples are in `skills/agentic-workflows/references/examples/`. Each one
 must pass `validate_plan` against the live schema, so a schema change that
-breaks an example fails this suite. The mocked suite checks that the
-examples exist and are linked from the skill.
+breaks an example fails this suite. The only error a test accepts is an
+unknown MCP connection whose ID is the examples' placeholder. The mocked suite
+checks that the examples exist and are linked from the skill.
 """
 
 import json
@@ -21,9 +22,30 @@ EXAMPLES_DIR = (
     / "examples"
 )
 EXAMPLES = sorted(EXAMPLES_DIR.glob("*.plan.json"))
-# The examples use this ID for the model's provider connection, which the
-# skill tells the agent to replace before publishing.
+# The examples use this ID for the model's provider connection and for each
+# MCP connection, and the skill tells the agent to replace it before publishing.
 PLACEHOLDER_ID = "00000000-0000-0000-0000-000000000000"
+
+
+def value_at(document: Any, path: list[str | int]) -> Any:
+    """Return the value at `path` in a JSON document."""
+    for step in path:
+        document = document[step]
+    return document
+
+
+def is_placeholder_connection_error(
+    plan: dict[str, Any], error: dict[str, Any]
+) -> bool:
+    """Return whether `error` rejects an MCP connection that is a placeholder.
+
+    No workspace has a connection with the placeholder ID, so validation reports
+    each placeholder connection as unknown. Every other error is a real one.
+    """
+    return (
+        error["code"] == "unknown_mcp_connection"
+        and value_at(plan, error["path"]) == PLACEHOLDER_ID
+    )
 
 
 async def prefect_connection_id(client: Client[Any]) -> str:
@@ -37,18 +59,23 @@ async def prefect_connection_id(client: Client[Any]) -> str:
 @pytest.mark.parametrize("path", EXAMPLES, ids=[path.name for path in EXAMPLES])
 async def test_example_plan_passes_validate_plan(mcp_client: Client[Any], path: Path):
     # Validation rejects a model connection that the workspace doesn't have,
-    # so the placeholder becomes a real one.
+    # so each node's placeholder model connection becomes a real one.
     connection_id = await prefect_connection_id(mcp_client)
-    plan = json.loads(
-        path.read_text().replace(
-            f'"connection_id": "{PLACEHOLDER_ID}"',
-            f'"connection_id": "{connection_id}"',
-        )
-    )
+    plan = json.loads(path.read_text())
+    for node in plan["nodes"].values():
+        model = node.get("model")
+        if model is not None and model["connection_id"] == PLACEHOLDER_ID:
+            model["connection_id"] = connection_id
 
     result = await mcp_client.call_tool("validate_plan", {"plan": plan})
 
     body = result.structured_content
     assert body is not None
-    assert body["errors"] == []
-    assert body["valid"] is True
+    errors = [
+        error
+        for error in body["errors"]
+        if not is_placeholder_connection_error(plan, error)
+    ]
+    assert errors == []
+    if errors == body["errors"]:
+        assert body["valid"] is True

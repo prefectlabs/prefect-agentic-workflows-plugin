@@ -4,6 +4,8 @@ from typing import Any
 
 from fastmcp import Client
 
+from prefect_agentic_workflows_mcp.server import SKILL_SCHEMA_VERSION
+
 
 async def test_server_reports_its_name_and_alpha_version(mcp_client: Client[Any]):
     server_info = mcp_client.server_info
@@ -15,6 +17,16 @@ async def test_server_reports_its_name_and_alpha_version(mcp_client: Client[Any]
 
 async def test_server_instructions_say_it_is_alpha(mcp_client: Client[Any]):
     assert "alpha" in (mcp_client.instructions or "")
+
+
+async def test_server_instructions_name_the_skill_schema_version(
+    mcp_client: Client[Any],
+):
+    # An agent compares this version with the one its copy of the skill names.
+    instructions = mcp_client.instructions or ""
+
+    assert f"plan schema version {SKILL_SCHEMA_VERSION}." in instructions
+    assert "npx skills update" in instructions
 
 
 async def test_every_tool_is_annotated_and_marked_alpha(mcp_client: Client[Any]):

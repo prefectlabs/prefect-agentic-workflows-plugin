@@ -25,6 +25,7 @@ from evals.runner import SKILL_DIR
 from evals.scenario import Outcome, next_rule
 from evals.scenarios import (
     mapped_feedback_batch,
+    mapped_lead_replies,
     mcp_connection_setup,
     mcp_tool_list,
     no_infrastructure,
@@ -37,6 +38,7 @@ from evals.scenarios import release_notes_conversion as release_notes
 
 FEEDBACK_PLAN = SKILL_DIR / "references/examples/customer-feedback-reply.plan.json"
 BATCH_PLAN = SKILL_DIR / "references/examples/ticket-batch-triage.plan.json"
+RENEWAL_PLAN = SKILL_DIR / "references/examples/account-renewal-briefs.plan.json"
 
 
 def feedback_plan() -> dict[str, Any]:
@@ -430,6 +432,62 @@ def batch(broken: bool) -> Outcome:
     return found
 
 
+def lead_replies_outcome(plan: dict[str, Any]) -> Outcome:
+    flow = mapped_lead_replies.FLOW_NAME
+    calls = published(plan, flow, turn=2)
+    transcript = Transcript(tool_calls=calls, replies=[Reply(1, "design-approval", "")])
+    return outcome(transcript, plan, [saved_flow(flow, plan)])
+
+
+def add_collecting_node(plan: dict[str, Any]) -> None:
+    """Add a node that isn't mapped and reads every account's brief."""
+    plan["nodes"]["write_report"] = {
+        "kind": "AgentNode",
+        "label": "Write one report",
+        "objective": "Write one report from every brief.",
+        "inputs": {"briefs": {"schema": {"type": "object"}}},
+        "outputs": {
+            "report_ready": {
+                "schema": {
+                    "type": "object",
+                    "properties": {"summary": {"type": "string"}},
+                    "required": ["summary"],
+                }
+            }
+        },
+        "orchestration": orchestration(),
+    }
+    plan["edges"].append(
+        edge(
+            "brief_ready_to_write_report",
+            from_node("write_brief", "brief_ready"),
+            "write_report",
+            "briefs",
+        )
+    )
+
+
+def lead_replies(broken: bool) -> Outcome:
+    plan = json.loads(RENEWAL_PLAN.read_text())
+    found = lead_replies_outcome(plan)
+    if broken:
+        add_collecting_node(plan)
+        found.flows.clear()
+    return found
+
+
+def test_mapped_lead_replies_fails_a_plan_that_maps_only_the_first_step():
+    plan = json.loads(RENEWAL_PLAN.read_text())
+    del plan["nodes"]["write_brief"]["orchestration"]["map"]
+
+    checks = mapped_lead_replies.checks(lead_replies_outcome(plan))
+
+    assert [check.name for check in checks if not check.passed] == [
+        "a mapped node maps another mapped node's output",
+        "only mapped nodes read a mapped node's output",
+    ]
+
+
 @pytest.mark.parametrize("key", ["$.id", "$.message_id", "$.message.ID"])
 def test_mapped_feedback_batch_accepts_an_id_key(key: str):
     plan = json.loads(BATCH_PLAN.read_text())
@@ -548,6 +606,14 @@ SCENARIOS = {
             "the mapped node keys each item by its ID",
             "every input that reads the mapped node takes an object",
             "the flow 'feedback-batch' has a saved plan version",
+        ],
+    ),
+    "mapped_lead_replies": (
+        mapped_lead_replies,
+        lead_replies,
+        [
+            "only mapped nodes read a mapped node's output",
+            "the flow 'lead-replies' has a saved plan version",
         ],
     ),
     "release_notes_conversion": (

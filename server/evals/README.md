@@ -215,6 +215,7 @@ and reports a run that the same key already started.
 | `no_infrastructure` | `no_infrastructure.py` | A workflow that needs Zendesk and Slack, for a user with no remote MCP servers: the infrastructure check comes first, and the agent offers a version without those tools. |
 | `support_triage` | `support_triage.py` | The support workflow from a plain description, with no tools: every output that ends a run requires a `summary`, `one_of` only over one node that selects at most one output, an agent node output carries expectations, and every node with expectations sets `on_failure.retry`. |
 | `mapped_feedback_batch` | `mapped_feedback_batch.py` | A workflow that sorts each message of a list the run takes, from a plain description, with no tools: an agent node maps the list, keyed by the message ID, every input that reads the mapped node takes an object, and every output that ends a run requires a `summary`. |
+| `mapped_lead_replies` | `mapped_lead_replies.py` | A workflow that runs several steps for each lead of a list, with no result over the whole list and no tools: a mapped node maps another mapped node's output, no node that isn't mapped reads a mapped node's output, and every output that ends a run requires a `summary`. |
 
 ## Adding a case
 
