@@ -54,7 +54,7 @@ Every item is a separate agent session, so a run's tokens grow with the number o
 
 ## Checking an agent's result
 
-Before an approval or an outside write, a second agent node can check the first one's result and select `passed` or `failed`. It catches made-up links, wrong ranges, and empty results before a person spends time reviewing them. Have it run scripted checks for the mechanical rules, and use MCP tools for checks against the source system. Write each check to fail on empty input, since "no links, so no bad links" passes an empty result. Its outputs carry only its findings.
+Before an approval or an outside write, a second agent node can check the first one's result and select `passed` or `failed`. It catches made-up links, wrong ranges, and empty results before a person spends time reviewing them. Have it run scripted checks for the mechanical rules, and use MCP tools for checks against the source system. Write each check to fail on empty input, since "no links, so no bad links" passes an empty result. Its outputs carry only its findings. When no node follows the check, its outputs end the run, so each one, `passed` included, also requires a `summary`.
 
 Read bounds limit what the agent loads, not what a check covers. Have it check every item in the result, and read them from a bounded list call when one holds them all, instead of one call per item. A cap on the number of items makes every busy run fail the check.
 
