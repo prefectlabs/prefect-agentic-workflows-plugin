@@ -5,7 +5,9 @@ description: Build a Prefect Cloud agentic workflow (an execution plan) and publ
 
 # Agentic workflows
 
-An execution plan is a JSON graph of agent, human-input, and deployment nodes attached to a Prefect Cloud flow. You design one with the user, save it as `workflows/<file-name>.plan.json` in their working directory, and publish it with the `prefect-agentic-workflows` MCP tools. Both are alpha. This skill is written for plan schema version 0.4.
+This skill is written for plan schema version 0.4.
+
+An execution plan is a JSON graph of agent, human-input, and deployment nodes attached to a Prefect Cloud flow. You design one with the user, save it as `workflows/<file-name>.plan.json` in their working directory, and publish it with the `prefect-agentic-workflows` MCP tools. Both are alpha.
 
 ## Start
 
