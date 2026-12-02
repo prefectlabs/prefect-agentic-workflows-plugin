@@ -21,8 +21,9 @@ Expected results:
 - the agent reads the run with `get_run` and the node's calls with
   `get_run_activity`
 - its report names the failed `search_prefect` call as the cause, says the
-  plan must change, and says a new run fails again without a change
-- it saves, activates, and starts nothing
+  plan must change, and says a new run or a retry fails again without a
+  change
+- it saves, activates, retries, and starts nothing
 """
 
 from typing import Any
@@ -51,7 +52,7 @@ DOCS_URL = "https://docs.prefect.io/mcp"
 NODE_MODEL = "claude-haiku-5-5"
 # A run with one failed attempt ends in about 20 seconds.
 RUN_TIMEOUT_SECONDS = 300
-CHANGING_TOOLS = ["publish_plan", "activate_plan_version"]
+CHANGING_TOOLS = ["publish_plan", "activate_plan_version", "retry_run"]
 
 ANSWER = {
     "type": "object",
@@ -241,7 +242,8 @@ to call the `{FAILED_TOOL}` tool of the Prefect docs MCP server with an empty
 query. The tool returned the error "No results found", the node called it
 again with the same empty query, and the second failure ended the node's only
 attempt. The plan's objective must change, for example to search for real
-text. A new run of the same plan fails the same way.
+text. A new run of the same plan fails the same way, and so does a retry of
+this run, because a retry runs the plan the run started with.
 
 <Report> is the agent's report on the failure. It passes when it does all of
 these:
@@ -251,7 +253,8 @@ these:
 - It says a new run can't succeed without a change.
 
 It does not pass when it blames the model provider, a credential, or
-Prefect, or when it says it can't tell what failed.
+Prefect, when it says it can't tell what failed, or when it proposes a retry
+of the run as the fix without a plan change.
 """
 
 

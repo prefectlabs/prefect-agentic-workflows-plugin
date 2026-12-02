@@ -190,6 +190,16 @@ def run_observation(
             "flow_run_id": FLOW_RUN_ID,
             "execution_plan_version_id": VERSION_ID,
         },
+        "run_attempt": 1,
+        "run_attempts": [
+            {
+                "run_attempt": 1,
+                "snapshot_id": SNAPSHOT_ID,
+                "status": status,
+                "requested_by": None,
+                "created": "2026-11-02T22:00:00Z",
+            }
+        ],
         "status": status,
         "nodes": nodes if nodes is not None else [node_observation()],
         "edges": [],

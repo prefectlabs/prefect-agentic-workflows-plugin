@@ -22,6 +22,7 @@ from support import (
     RUN_PATH,
     SCHEDULE_ID,
     SCHEDULES_PATH,
+    SNAPSHOT_ID,
     VERSIONS_PATH,
     WORKSPACE_API_PATH,
     active_state_response,
@@ -194,12 +195,65 @@ ROWS = [
         id="start_run-existing-key",
     ),
     pytest.param(
+        "retry_run",
+        {"flow_run_id": FLOW_RUN_ID},
+        ("POST", f"{RUN_PATH}/retry", {}, None),
+        (
+            201,
+            {
+                "run_attempt": 2,
+                "snapshot_id": SNAPSHOT_ID,
+                "reused_nodes": ["fetch"],
+                "nodes_to_run": ["publish", "summarize"],
+            },
+        ),
+        {
+            "started": True,
+            "flow_run_id": FLOW_RUN_ID,
+            "run_attempt": 2,
+            "snapshot_id": SNAPSHOT_ID,
+            "reused_nodes": ["fetch"],
+            "nodes_to_run": ["publish", "summarize"],
+        },
+        id="retry_run",
+    ),
+    pytest.param(
+        "retry_run",
+        {"flow_run_id": FLOW_RUN_ID, "dry_run": True},
+        ("POST", f"{RUN_PATH}/retry", {"dry_run": "true"}, None),
+        (
+            200,
+            {
+                "run_attempt": 2,
+                "reused_nodes": ["fetch"],
+                "nodes_to_run": ["publish", "summarize"],
+            },
+        ),
+        {
+            "started": False,
+            "flow_run_id": FLOW_RUN_ID,
+            "run_attempt": 2,
+            "snapshot_id": None,
+            "reused_nodes": ["fetch"],
+            "nodes_to_run": ["publish", "summarize"],
+        },
+        id="retry_run-dry-run",
+    ),
+    pytest.param(
         "get_run",
         {"flow_run_id": FLOW_RUN_ID},
         ("GET", RUN_PATH, {}, None),
         (200, run_observation("blocked")),
         {**run_observation("blocked"), "wait": None},
         id="get_run-no-wait",
+    ),
+    pytest.param(
+        "get_run",
+        {"flow_run_id": FLOW_RUN_ID, "run_attempt": 1},
+        ("GET", RUN_PATH, {"run_attempt": "1"}, None),
+        (200, run_observation("failed")),
+        {**run_observation("failed"), "wait": None},
+        id="get_run-run-attempt",
     ),
     pytest.param(
         "get_run_output",
@@ -279,6 +333,7 @@ async def test_tool_sends_its_request_and_returns_the_result(
     ("tool", "arguments", "message"),
     [
         ("get_run", {"flow_run_id": FLOW_RUN_ID, "wait_seconds": -1}, None),
+        ("get_run", {"flow_run_id": FLOW_RUN_ID, "run_attempt": 0}, None),
         ("get_plan", {"flow_id": "daily-summary"}, None),
         (
             "submit_human_input",

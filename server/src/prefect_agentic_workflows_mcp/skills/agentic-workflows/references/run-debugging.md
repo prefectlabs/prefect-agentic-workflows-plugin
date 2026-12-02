@@ -14,7 +14,7 @@ Use these steps when the user asks why a run failed, stalled, or ended on an une
 3. For each other agent node that failed, or that selected an output the design treats as failure, call `get_run_activity` with the node's `activation_id`. It returns the node's model calls and tool calls in order. A model call's `output` shows what the model wrote and which tools it called. A tool call shows its `arguments` and `result`.
 4. Look at the failed calls first, then at the last calls before the node ended. The cause can be a call that succeeded with an unexpected result, or a model call that chose the wrong output.
 5. Content is cut to 300 characters, or 2,000 for a failed call. When the cut part can explain the failure, call `get_activity_record` with the attempt's `attempt_id` and the call's `record_id` to read it in full. A model call's full `input` has the node's request and the upstream outputs it received.
-6. Base the answer on what the calls show. Quote the error text, and say which node and attempt it came from. A node can retry: an attempt with the status `superseded` or `verification_retry` was followed by another attempt, and the last attempt decides the node's outcome.
+6. Base the answer on what the calls show. Quote the error text, and say which node and attempt it came from. A node can retry inside one run attempt: an attempt with the status `superseded` or `verification_retry` was followed by another attempt, and the last attempt decides the node's outcome.
 
 ## A mapped node that failed
 
@@ -40,7 +40,7 @@ Then say what the user can do:
 
 - `expectation_violated`: the output missed the expectation on every attempt the node's `on_failure.retry` allows. The fix is in the node's objective or tools when the agent could have met the expectation, and in the expectation's text when it asks for something the workflow doesn't do.
 - `expectation_inconclusive`: the agent's tool calls didn't show whether the expectation was met. Change the objective so the agent reads the state the expectation asks about with a tool call, or reword the expectation to something a tool call can show.
-- `verification_unavailable`: Prefect couldn't finish a check. Quote the check's error `detail`, and say that running the workflow again can pass.
+- `verification_unavailable`: Prefect couldn't finish a check. Quote the check's error `detail`, and say that a retry of the run can pass.
 
 A change to an objective or an expectation is a plan change, so get the user's approval before you publish it.
 
@@ -48,8 +48,24 @@ A change to an objective or an expectation is a plan change, so get the user's a
 
 - A model call with a `failure_type` such as `rate_limit`, `authentication`, or `server_error` failed at the model provider. An `authentication` failure means the provider rejected the API key of the workspace's provider connection.
 - A `failure_type` of `mcp_error` or an authentication error in `result` usually means the MCP connection's credential is missing a permission or has expired. [mcp-connections.md](mcp-connections.md) says how the user sets it up again.
-- A failed call with `retryable` true, such as a rate limit or a timeout, can pass on the next run. Say so, and quote any fix the `result` names, such as an API key the provider asks for.
+- A failed call with `retryable` true, such as a rate limit or a timeout, can pass on a retry of the run. Say so, and quote any fix the `result` names, such as an API key the provider asks for.
 - When the calls succeeded and the node still failed or chose the wrong output, the cause is in the node's objective or its output schemas. Propose a plan change, and get the user's approval before you publish it.
+
+## Retry a failed run
+
+`retry_run` starts a new run attempt of the same run. The failed nodes and the nodes after them run again. Each other node that completed keeps its outputs and doesn't run again. A retry uses the plan version and parameters that the run started with.
+
+- Offer a retry when the fix is outside the plan: a credential or an MCP connection that the user set up again, a model provider outage or rate limit that has passed, or a check that ended `verification_unavailable`. The user fixes the cause first.
+- A fix to the plan, such as a change to an objective, an expectation, or an output schema, needs a new version and a new run with `start_run`. A retry runs the plan the run started with, so it fails the same way.
+- Before you ask, call `retry_run` with `dry_run` true. Name the nodes in `nodes_to_run`, and say that a failed node that changed an outside system before it failed can change it again.
+- Watch the retry with `get_run`, like any run. `run_attempts` lists each run attempt, and a reused node has `reused_from`. To read an earlier run attempt, pass its `run_attempt` to `get_run`.
+
+When Prefect Cloud refuses a retry, the error names one of these codes:
+
+- `run_not_failed`: only a failed run can be retried. A run that is still running or that completed can't be.
+- `run_not_finalized`: Prefect Cloud is still finishing the failed run. Try again in a few seconds.
+- `no_failed_nodes`: no node failed, so no node can run again. Start a new run instead.
+- `run_attempt_limit_reached`: the run has 10 run attempts. Start a new run instead.
 
 ## When the calls can't be read
 

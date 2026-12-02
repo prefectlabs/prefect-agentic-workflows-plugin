@@ -23,7 +23,7 @@ INSTALL_SOURCE = (
 CONSOLE_SCRIPT = re.compile(r"^\[project\.scripts\]\n([a-z0-9-]+) =", re.MULTILINE)
 TOOL_NAME = re.compile(
     r"`((?:get|list|create|connect|update|delete|validate|publish|start|submit|activate"
-    r"|discover|check)"
+    r"|discover|check|retry)"
     r"_[a-z_]+)`"
 )
 
