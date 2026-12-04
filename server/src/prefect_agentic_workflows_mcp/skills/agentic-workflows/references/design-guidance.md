@@ -75,6 +75,15 @@ An output with no outgoing edge ends a run, so `blocked` outputs count too. The 
 - Name each one for what happened, such as `replied`, `reply_held`, or `pr_opened`. Name what happened (`bug_reported`), not the data it carries (`bug_report`).
 - Give each one a required `summary` string in its schema, and tell the agent to set it to one sentence that says what happened.
 
+## Text formats
+
+Prefect shows text outputs as Markdown. Write them to match.
+
+- A string field that holds prose, such as a report, a draft, or a brief, is Markdown. Say "as Markdown" in the field's `description` and in the objective. Use headings, lists, emphasis, links, code, and tables. Prefect shows raw HTML and images as text, and doesn't draw diagrams, so don't ask for them.
+- A short field, such as `summary`, `reason`, a label, or a category, holds one plain sentence or one value, with no Markdown syntax.
+- Only a node that gives text to a tool that needs another format, such as Slack markup or an HTML email body, writes that format. Name the format in its objective and in the field's `description`. The nodes before it and the plan outputs stay in Markdown.
+- Put the format in the `description`, not in `contentMediaType`. `validate_plan` can't check `contentMediaType` on a plan output's source, and rejects the plan with `unsupported_output_schema`.
+
 ## Plan outputs
 
 Use a `one_of` source only to put one value in one field whichever output produced it, such as the reply text from `approved_reply` or `revised_reply` in [customer-feedback-reply.plan.json](examples/customer-feedback-reply.plan.json). Every source in it must be an output of the same node, and that node's `output_selection` must be `exactly_one` or `zero_or_one`. Otherwise one run can select two of them, and the whole plan output fails with `multiple_alternatives_produced`. `validate_plan` rejects such a field with `one_of_alternatives_not_exclusive`; give each source its own field instead. Don't use `one_of` to tell outcomes apart: separate fields already say which one the run reached.
