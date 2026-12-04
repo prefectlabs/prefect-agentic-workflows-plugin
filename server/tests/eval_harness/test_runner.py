@@ -24,6 +24,7 @@ from evals.sandbox import Credentials, SandboxApi
 from evals.scenario import Rule, ScenarioInputs, next_rule
 from evals.scenarios import (
     mapped_feedback_batch,
+    mapped_lead_replies,
     mcp_connection_service_identity,
     mcp_connection_setup,
     mcp_tool_list,
@@ -74,6 +75,7 @@ def test_next_rule(
         scheduled_edit,
         unsupported_loop,
         mapped_feedback_batch,
+        mapped_lead_replies,
     ],
 )
 @pytest.mark.parametrize(
@@ -81,6 +83,8 @@ def test_next_rule(
     [
         (INFRASTRUCTURE_QUESTION, True),
         ("Do you have a remote MCP server for each business tool?", True),
+        # From an eval run where the simulated user didn't answer.
+        ("Do you have a server address for Zendesk and one for Slack?", True),
         ("Which web addresses can this workflow use?", True),
         ("For each of these, do you have that address?", True),
         ("For Zendesk and Slack, do you have those addresses?", True),

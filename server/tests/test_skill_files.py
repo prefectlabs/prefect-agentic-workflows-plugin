@@ -14,6 +14,7 @@ from typing import Any
 from fastmcp import Client
 
 from evals import assertions, graph
+from prefect_agentic_workflows_mcp.server import SKILL_SCHEMA_VERSION
 
 SKILL_DIR = (
     Path(__file__).resolve().parents[1]
@@ -167,3 +168,58 @@ def test_feedback_reply_example_needs_no_tools_and_revises_a_rejected_draft():
     ]
     assert set(plan["inputs"]) == {"feedback"}
     assert set(plan["outputs"]) == {"reply", "category"}
+
+
+def test_skill_and_examples_name_the_schema_version_the_server_reports():
+    # The server's instructions name this version, so an agent can tell that a
+    # copy of the skill that names an older one is out of date.
+    skill = (SKILL_DIR / "SKILL.md").read_text()
+    guidance = (SKILL_DIR / "references" / "design-guidance.md").read_text()
+
+    assert f"written for plan schema version {SKILL_SCHEMA_VERSION}." in skill
+    assert f"All use schema version {SKILL_SCHEMA_VERSION}." in guidance
+    for path in example_plans():
+        plan = json.loads(path.read_text())
+        assert plan["schema_version"] == SKILL_SCHEMA_VERSION, path.name
+
+
+def test_renewal_example_runs_each_step_for_each_account_and_joins_by_key():
+    plan = json.loads(
+        (
+            SKILL_DIR / "references" / "examples" / "account-renewal-briefs.plan.json"
+        ).read_text()
+    )
+    nodes = graph.nodes(plan)
+    mapped = graph.mapped_nodes(plan)
+
+    # Two steps map the list that the first node makes, keyed by account ID.
+    assert ("list_renewals", "renewals", "read_usage") in graph.node_edges(plan)
+    assert ("list_renewals", "renewals", "read_tickets") in graph.node_edges(plan)
+    assert (
+        mapped["read_usage"]["key"] == mapped["read_tickets"]["key"] == ("$.account_id")
+    )
+    # The brief maps one step's output and keeps its keys. The other step's
+    # output reaches each item whole, keyed by account.
+    assert ("read_usage", "usage_read", "write_brief") in graph.node_edges(plan)
+    assert mapped["write_brief"] == {"input": "usage", "concurrency": 5}
+    tickets = nodes["write_brief"]["inputs"]["tickets"]
+    assert tickets["schema"]["type"] == "object"
+    assert "additionalProperties" in tickets["schema"]
+    # When every ticket read selects `blocked`, the tickets output is skipped.
+    # The brief still runs for each account and selects `blocked`.
+    assert tickets["expects"]["cardinality"] == "zero_or_one"
+    assert nodes["write_brief"]["orchestration"]["evaluate_when"] == (
+        "all_reachable_terminal"
+    )
+    # Each mapped output that the brief reads carries the key it joins on.
+    for node_id, output in (
+        ("read_usage", "usage_read"),
+        ("read_tickets", "tickets_read"),
+    ):
+        schema = nodes[node_id]["outputs"][output]["schema"]
+        assert "account_id" in schema["required"], node_id
+    # No node reads every account's result, so each account's path ends on its
+    # own outputs.
+    check = assertions.check_only_mapped_nodes_read_mapped_outputs(plan)
+    assert check.passed, check.detail
+    assert assertions.check_maps_a_mapped_output(plan).passed

@@ -185,4 +185,5 @@ def test_judges_are_added_only_with_a_judge_model():
         "support_triage": 1,
         "failed_run_diagnosis": 1,
         "mapped_feedback_batch": 1,
+        "mapped_lead_replies": 0,
     }

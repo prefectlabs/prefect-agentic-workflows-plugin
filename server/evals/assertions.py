@@ -169,6 +169,48 @@ def check_one_of_reads_one_node(plan: Plan) -> Check:
     )
 
 
+def check_maps_a_mapped_output(plan: Plan) -> Check:
+    """Check that a mapped node maps another mapped node's output, so a later
+    step runs once for each item."""
+    mapped = graph.mapped_nodes(plan)
+    chained = sorted(
+        node_id
+        for edge in graph.edges(plan)
+        if (source := graph.edge_source(edge)).get("type") == "node_output"
+        and source.get("node") in mapped
+        and (node_id := graph.edge_target(edge).get("node")) in mapped
+        and graph.edge_target(edge).get("input") == mapped[node_id].get("input")
+    )
+    return Check(
+        "a mapped node maps another mapped node's output",
+        bool(chained),
+        "" if chained else f"no mapped node maps the output of {sorted(mapped)}",
+    )
+
+
+def check_only_mapped_nodes_read_mapped_outputs(plan: Plan) -> Check:
+    """Check that no node outside the mapped nodes reads a mapped node's output.
+
+    A node that isn't mapped and reads a mapped output receives every item's
+    result. That's right only when the work needs one result for the whole list.
+    """
+    mapped = graph.mapped_nodes(plan)
+    readers = sorted(
+        {
+            f"{target.get('node')}.{target.get('input')}"
+            for edge in graph.edges(plan)
+            if (source := graph.edge_source(edge)).get("type") == "node_output"
+            and source.get("node") in mapped
+            and (target := graph.edge_target(edge)).get("node") not in mapped
+        }
+    )
+    return Check(
+        "only mapped nodes read a mapped node's output",
+        not readers,
+        f"read by nodes that aren't mapped: {readers}" if readers else "",
+    )
+
+
 # Checks on the tool calls.
 
 

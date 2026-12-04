@@ -11,6 +11,7 @@ from evals.scenario import Outcome, Scenario, ScenarioInputs
 from evals.scenarios import (
     failed_run_diagnosis,
     mapped_feedback_batch,
+    mapped_lead_replies,
     mcp_connection_service_identity,
     mcp_connection_setup,
     mcp_tool_list,
@@ -35,6 +36,7 @@ SCENARIOS: list[Scenario] = [
     support_triage.SCENARIO,
     failed_run_diagnosis.SCENARIO,
     mapped_feedback_batch.SCENARIO,
+    mapped_lead_replies.SCENARIO,
 ]
 CASE_NAMES = [scenario.name for scenario in SCENARIOS]
 
