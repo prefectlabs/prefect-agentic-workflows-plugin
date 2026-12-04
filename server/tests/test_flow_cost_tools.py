@@ -30,6 +30,29 @@ def quantity(
     }
 
 
+def cached(
+    read: int,
+    written: int,
+    coverage: str = "complete",
+    finality: str = "final",
+) -> list[dict[str, Any]]:
+    """Return the cache read and cache write categories of a usage, which are
+    parts of its input tokens."""
+    return [
+        {
+            "provider": None,
+            "name": name,
+            "direction": "input",
+            "quantity": quantity(reported, coverage, finality),
+            "relationship": "subset_of_input",
+        }
+        for name, reported in (
+            ("cache_read_input_tokens", read),
+            ("cache_creation_input_tokens", written),
+        )
+    ]
+
+
 def contributions(
     input_tokens: int,
     output_tokens: int,
@@ -39,14 +62,16 @@ def contributions(
     invocations: int = 2,
     coverage: str = "complete",
     finality: str = "final",
+    categories: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Return the contributions of a group of model calls."""
+    """Return the contributions of a group of model calls. With no categories,
+    the calls report no cache counts, as before the server reported them."""
     return {
         "usage": {
             "input_tokens": quantity(input_tokens, coverage, finality),
             "output_tokens": quantity(output_tokens, coverage, finality),
             "total_tokens": quantity(input_tokens + output_tokens, coverage, finality),
-            "categories": [],
+            "categories": categories or [],
         },
         "contributing_run_count": runs,
         "contributing_attempt_count": invocations,
@@ -170,7 +195,9 @@ async def get_flow_cost(client: Client[Any], **arguments: Any) -> dict[str, Any]
 async def test_get_flow_cost_reports_tokens_per_run_by_node_and_by_model(
     mcp_client: Client[Any], cloud_api: respx.MockRouter
 ):
-    total = contributions(9000, 1000, calls=12, runs=3, invocations=6)
+    total = contributions(
+        9000, 1000, calls=12, runs=3, invocations=6, categories=cached(6000, 1000)
+    )
     cloud_api.post(RUN_USAGE_PATH).respond(200, json=run_usage_response())
     mock_token_usage(
         cloud_api,
@@ -178,7 +205,9 @@ async def test_get_flow_cost_reports_tokens_per_run_by_node_and_by_model(
             [
                 (
                     {"authored_node_id": "research"},
-                    contributions(8000, 500, calls=9, invocations=3),
+                    contributions(
+                        8000, 500, calls=9, invocations=3, categories=cached(6000, 1000)
+                    ),
                 ),
                 (
                     {"authored_node_id": "draft_reply"},
@@ -191,7 +220,7 @@ async def test_get_flow_cost_reports_tokens_per_run_by_node_and_by_model(
             [
                 (
                     {"provider": "anthropic", "model": "claude-sonnet-5-5"},
-                    contributions(9000, 1000, calls=12),
+                    contributions(9000, 1000, calls=12, categories=cached(6000, 1000)),
                 )
             ],
             total,
@@ -215,6 +244,9 @@ async def test_get_flow_cost_reports_tokens_per_run_by_node_and_by_model(
             "input_tokens": 9000,
             "output_tokens": 1000,
             "total_tokens": 10000,
+            "cache_read_input_tokens": 6000,
+            "cache_creation_input_tokens": 1000,
+            "uncached_input_tokens": 2000,
             "model_calls": 12,
             "complete": True,
             "final": True,
@@ -226,6 +258,9 @@ async def test_get_flow_cost_reports_tokens_per_run_by_node_and_by_model(
                 "input_tokens": 8000,
                 "output_tokens": 500,
                 "total_tokens": 8500,
+                "cache_read_input_tokens": 6000,
+                "cache_creation_input_tokens": 1000,
+                "uncached_input_tokens": 1000,
                 "model_calls": 9,
                 "complete": True,
                 "final": True,
@@ -236,6 +271,10 @@ async def test_get_flow_cost_reports_tokens_per_run_by_node_and_by_model(
                 "input_tokens": 1000,
                 "output_tokens": 500,
                 "total_tokens": 1500,
+                # The node's calls report no cache counts.
+                "cache_read_input_tokens": None,
+                "cache_creation_input_tokens": None,
+                "uncached_input_tokens": None,
                 "model_calls": 3,
                 "complete": True,
                 "final": True,
@@ -249,6 +288,9 @@ async def test_get_flow_cost_reports_tokens_per_run_by_node_and_by_model(
                 "input_tokens": 9000,
                 "output_tokens": 1000,
                 "total_tokens": 10000,
+                "cache_read_input_tokens": 6000,
+                "cache_creation_input_tokens": 1000,
+                "uncached_input_tokens": 2000,
                 "model_calls": 12,
                 "complete": True,
                 "final": True,
@@ -386,3 +428,45 @@ async def test_get_flow_cost_reports_no_per_run_count_that_no_run_reports(
         "p95": 2000,
     }
     assert found["per_run"]["complete"] is False
+
+
+async def test_get_flow_cost_reports_cache_counts_only_when_every_call_reports_them(
+    mcp_client: Client[Any], cloud_api: respx.MockRouter
+):
+    cloud_api.post(RUN_USAGE_PATH).respond(200, json=run_usage_response())
+    provisional_cache = contributions(
+        100, 10, categories=cached(60, 10, finality="provisional")
+    )
+    mock_token_usage(
+        cloud_api,
+        by_node=token_usage_response(
+            [
+                # Some calls came from a runtime that reports no cache counts.
+                (
+                    {"authored_node_id": "research"},
+                    contributions(100, 10, categories=cached(60, 10, "partial")),
+                ),
+                # A producer whose input count leaves out the cache.
+                (
+                    {"authored_node_id": "draft_reply"},
+                    contributions(100, 10, categories=cached(90, 20)),
+                ),
+            ],
+            provisional_cache,
+        ),
+        by_model=token_usage_response([]),
+    )
+
+    found = await get_flow_cost(mcp_client)
+
+    unknown = {
+        "cache_read_input_tokens": None,
+        "cache_creation_input_tokens": None,
+        "uncached_input_tokens": None,
+    }
+    for node in found["nodes"]:
+        assert {name: node[name] for name in unknown} == unknown
+        assert (node["complete"], node["final"]) == (True, True)
+    # A cache count that can still change makes the group's counts not final.
+    assert found["total"]["uncached_input_tokens"] == 30
+    assert (found["total"]["complete"], found["total"]["final"]) == (True, False)
