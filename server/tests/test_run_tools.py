@@ -372,7 +372,8 @@ async def test_get_run_compact_keeps_each_item_of_a_mapped_node(
 async def test_get_run_compact_marks_the_nodes_a_retry_reused(
     mcp_client: Client[Any], cloud_api: respx.MockRouter
 ):
-    reused = node_observation("completed", node="fetch", reused_from={"run_attempt": 1})
+    reused_from = {"run_attempt": 1, "activation_id": ACTIVATION_ID}
+    reused = node_observation("completed", node="fetch", reused_from=reused_from)
     run_attempts = [
         {
             "run_attempt": 1,
@@ -400,7 +401,7 @@ async def test_get_run_compact_marks_the_nodes_a_retry_reused(
 
     assert (result["run_attempt"], result["run_attempts"]) == (2, run_attempts)
     assert [(node["node"], node["reused_from"]) for node in result["nodes"]] == [
-        ("fetch", {"run_attempt": 1}),
+        ("fetch", reused_from),
         ("summarize", None),
     ]
 
