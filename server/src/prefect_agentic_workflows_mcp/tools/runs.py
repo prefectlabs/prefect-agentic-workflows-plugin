@@ -1,9 +1,10 @@
-"""Tools that start and list execution-plan runs, watch them, read outputs, and
-answer forms.
+"""Tools that start, retry, and list execution-plan runs, watch them, read
+outputs, and answer forms.
 
-A run always uses the flow's active plan version at the time it starts. There
-is no tool to cancel a run, because Prefect Cloud can only cancel runs of plans
-made entirely of human-input nodes.
+A run always uses the flow's active plan version at the time it starts, and a
+retry of the run uses that version too. There is no tool to cancel a run,
+because Prefect Cloud can only cancel runs of plans made entirely of
+human-input nodes.
 """
 
 from asyncio import sleep
@@ -18,9 +19,11 @@ from pydantic import Field
 from prefect_agentic_workflows_mcp.parameters import FlowRunId, WorkspaceId
 from prefect_agentic_workflows_mcp.tools import tool
 from prefect_agentic_workflows_mcp.workspace_api import (
+    DEFAULT_TIMEOUT_SECONDS,
     NO_BUCKET_DETAIL,
     RequestTimedOutError,
     WorkspaceApi,
+    coded_error_detail,
     read_json,
     read_json_with_retry_hint,
     response_detail,
@@ -41,6 +44,7 @@ NO_MAPPED_NODE_OUTPUT_MESSAGE = (
     "To read the output of a node that isn't mapped, pass its `activation_id` "
     "from `get_run` instead of `node`."
 )
+RETRY_REFUSED_MESSAGE = "Prefect Cloud can't retry this run (`{code}`): {message}"
 
 StateType = Literal[
     "SCHEDULED",
@@ -107,6 +111,7 @@ def compact_node(node: dict[str, Any]) -> dict[str, Any]:
     entry = {
         "node": node.get("node"),
         "status": node.get("status"),
+        "reused_from": node.get("reused_from"),
         "activation_id": node.get("activation_id"),
         "selected_outputs": [
             output.get("output")
@@ -140,6 +145,8 @@ def compact_run(run: dict[str, Any]) -> dict[str, Any]:
     """
     return {
         "flow_run_id": (run.get("snapshot") or {}).get("flow_run_id"),
+        "run_attempt": run.get("run_attempt"),
+        "run_attempts": run.get("run_attempts"),
         "status": run.get("status"),
         "nodes": [compact_node(node) for node in run.get("nodes") or []],
         "outputs": [
@@ -289,6 +296,68 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
             "flow_run": flow_run,
         }
 
+    @tool(mcp, read_only=False, destructive=True)
+    async def retry_run(
+        flow_run_id: FlowRunId,
+        dry_run: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Return the nodes that a retry would run again and reuse, "
+                    "without starting it."
+                ),
+            ),
+        ] = False,
+        workspace_id: WorkspaceId = None,
+    ) -> dict[str, Any]:
+        """Retry a failed run from its failed nodes, as a new run attempt of the
+        same run.
+
+        A retry reuses each node that completed and that no failed node comes
+        before: it keeps its outputs and doesn't run again. The failed nodes
+        and the nodes after them run again, with the plan version and
+        parameters the run started with. So a retry can pass when the fix is
+        outside the plan, such as a credential, an MCP connection, or a model
+        provider outage. A fix to the plan needs a new run with `start_run`.
+
+        First call it with `dry_run` true, then ask the user to confirm. Name
+        the nodes in `nodes_to_run`, and say that a failed node that changed
+        an outside system before it failed can change it again.
+
+        Returns `started`, which is false for a dry run, `flow_run_id`, the
+        new `run_attempt`, its `snapshot_id` (null for a dry run), and the
+        node IDs in `reused_nodes` and `nodes_to_run`. A node in
+        `nodes_to_run` can still end skipped or blocked. Watch the run with
+        `get_run`.
+
+        Prefect Cloud refuses a retry with a code: `run_not_failed`,
+        `run_not_finalized`, `no_failed_nodes`, or
+        `run_attempt_limit_reached`.
+        """
+        path = f"/flow_runs/{flow_run_id}/execution-plan/retry"
+        response = await api.request(
+            "POST",
+            path,
+            params={"dry_run": "true"} if dry_run else None,
+            workspace_id=workspace_id,
+        )
+        refusal = coded_error_detail(response)
+        if response.status_code == 409 and refusal is not None:
+            raise ToolError(
+                RETRY_REFUSED_MESSAGE.format(
+                    code=refusal["code"], message=refusal["message"]
+                )
+            )
+        retry = read_json_with_retry_hint(response, "POST", path)
+        return {
+            "started": not dry_run,
+            "flow_run_id": str(flow_run_id),
+            "run_attempt": retry["run_attempt"],
+            "snapshot_id": retry.get("snapshot_id"),
+            "reused_nodes": retry["reused_nodes"],
+            "nodes_to_run": retry["nodes_to_run"],
+        }
+
     @tool(mcp, read_only=True)
     async def list_runs(
         flow_id: Annotated[
@@ -369,16 +438,18 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
 
     async def read_run(
         flow_run_id: UUID,
-        timeout: float | None = None,
+        run_attempt: int | None,
+        timeout: float = DEFAULT_TIMEOUT_SECONDS,
         workspace_id: WorkspaceId = None,
     ) -> dict[str, Any]:
         path = f"/flow_runs/{flow_run_id}/execution-plan"
-        if timeout is None:
-            response = await api.request("GET", path, workspace_id=workspace_id)
-        else:
-            response = await api.request(
-                "GET", path, timeout=timeout, workspace_id=workspace_id
-            )
+        response = await api.request(
+            "GET",
+            path,
+            params=None if run_attempt is None else {"run_attempt": run_attempt},
+            timeout=timeout,
+            workspace_id=workspace_id,
+        )
         return read_json_with_retry_hint(response, "GET", path)
 
     @tool(mcp, read_only=True)
@@ -408,9 +479,22 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
         compact: Annotated[
             bool,
             Field(
-                description="Return only statuses, failures, waits, and diagnostics.",
+                description=(
+                    "Return only run attempts, statuses, failures, waits, and "
+                    "diagnostics."
+                ),
             ),
         ] = False,
+        run_attempt: Annotated[
+            int | None,
+            Field(
+                ge=1,
+                description=(
+                    "The run attempt to read, from `run_attempts`. Omit it to "
+                    "read the current run attempt."
+                ),
+            ),
+        ] = None,
         workspace_id: WorkspaceId = None,
     ) -> dict[str, Any]:
         """Read the progress of an execution-plan run.
@@ -435,6 +519,15 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
         `expected_item_count` is null. A node that isn't mapped has neither
         field.
 
+        Each retry of a run with `retry_run` starts a new run attempt. A node
+        that retries inside one run attempt makes attempts of the node, and
+        starts no run attempt. `run_attempt` is the run attempt the result
+        describes, and `run_attempts` lists each run attempt with its
+        `status` and `created`. A run attempt that a retry started also has
+        `requested_by`, which names who asked for the retry. A node that the
+        retry reused has `reused_from` with the `run_attempt` that ran it; it
+        kept that run attempt's outputs and didn't run again.
+
         With `wait_seconds`, the tool checks the run every few seconds and
         returns as soon as the run's status, any node's status, or any
         item's status changes, when the run finishes or is blocked, when a
@@ -447,7 +540,7 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
         submit only what the user answers, with `submit_human_input`.
         """
         shape = compact_run if compact else dict
-        run = await read_run(flow_run_id, workspace_id=workspace_id)
+        run = await read_run(flow_run_id, run_attempt, workspace_id=workspace_id)
         if wait_seconds is None:
             return {**shape(run), "wait": None}
 
@@ -472,7 +565,10 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
             # the call past the wait the caller asked for.
             try:
                 run = await read_run(
-                    flow_run_id, timeout=remaining, workspace_id=workspace_id
+                    flow_run_id,
+                    run_attempt,
+                    timeout=remaining,
+                    workspace_id=workspace_id,
                 )
             except RequestTimedOutError:
                 # The wait ran out while Cloud was answering, which is the

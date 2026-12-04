@@ -27,7 +27,7 @@ SKILL_DIR = (
 # A backticked name that starts with one of these verbs is read as a tool name.
 TOOL_NAME = re.compile(
     r"`((?:get|list|create|connect|update|delete|validate|publish|start|submit"
-    r"|activate|discover|check)"
+    r"|activate|discover|check|retry)"
     r"_[a-z_]+)`"
 )
 MARKDOWN_LINK = re.compile(r"\]\(([^)#]+)\)")

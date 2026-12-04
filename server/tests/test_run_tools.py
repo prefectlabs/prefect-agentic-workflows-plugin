@@ -187,6 +187,20 @@ async def test_get_run_bounds_each_read_by_the_time_left(
     assert read_timeouts[1:] == [3.0, 1.0]
 
 
+async def test_get_run_reads_the_same_run_attempt_on_every_poll(
+    mcp_client: Client[Any], cloud_api: respx.MockRouter, clock: FakeClock
+):
+    route = cloud_api.get(RUN_PATH).respond(200, json=run_observation("running"))
+
+    await get_run(mcp_client, 5, run_attempt=2)
+
+    assert [call.request.url.params["run_attempt"] for call in route.calls] == [
+        "2",
+        "2",
+        "2",
+    ]
+
+
 async def test_get_run_returns_the_last_observation_when_a_poll_times_out(
     mcp_client: Client[Any], cloud_api: respx.MockRouter, clock: FakeClock
 ):
@@ -299,11 +313,14 @@ async def test_get_run_compact_leaves_out_edges_and_task_runs(
 
     assert result == {
         "flow_run_id": FLOW_RUN_ID,
+        "run_attempt": 1,
+        "run_attempts": observation["run_attempts"],
         "status": "completed",
         "nodes": [
             {
                 "node": "summarize",
                 "status": "completed",
+                "reused_from": None,
                 "activation_id": ACTIVATION_ID,
                 "selected_outputs": ["done"],
                 "failure": None,
@@ -334,6 +351,7 @@ async def test_get_run_compact_keeps_each_item_of_a_mapped_node(
         {
             "node": "review",
             "status": "running",
+            "reused_from": None,
             "activation_id": None,
             "selected_outputs": [],
             "failure": None,
@@ -349,6 +367,59 @@ async def test_get_run_compact_keeps_each_item_of_a_mapped_node(
             ],
         }
     ]
+
+
+async def test_get_run_compact_marks_the_nodes_a_retry_reused(
+    mcp_client: Client[Any], cloud_api: respx.MockRouter
+):
+    reused_from = {"run_attempt": 1, "activation_id": ACTIVATION_ID}
+    reused = node_observation("completed", node="fetch", reused_from=reused_from)
+    run_attempts = [
+        {
+            "run_attempt": 1,
+            "snapshot_id": FLOW_RUN_ID,
+            "status": "failed",
+            "created": "2026-11-02T22:00:00Z",
+        },
+        {
+            "run_attempt": 2,
+            "snapshot_id": "0c8e9c43-5d0f-5a8b-9d6e-6f1b0a3c2e11",
+            "status": "running",
+            "requested_by": {"id": None, "type": "USER", "display_value": "ada"},
+            "created": "2026-11-02T23:00:00Z",
+        },
+    ]
+    observation = {
+        **run_observation("running", [reused, node_observation("running")]),
+        "run_attempt": 2,
+        "run_attempts": run_attempts,
+    }
+    cloud_api.get(RUN_PATH).respond(200, json=observation)
+
+    result = await get_run(mcp_client, None, compact=True)
+
+    assert (result["run_attempt"], result["run_attempts"]) == (2, run_attempts)
+    assert [(node["node"], node["reused_from"]) for node in result["nodes"]] == [
+        ("fetch", reused_from),
+        ("summarize", None),
+    ]
+
+
+async def test_retry_run_reports_the_code_and_message_of_a_refusal(
+    mcp_client: Client[Any], cloud_api: respx.MockRouter
+):
+    message = "The run already has 10 run attempts. Start a new run instead."
+    cloud_api.post(f"{RUN_PATH}/retry").respond(
+        409, json={"detail": {"code": "run_attempt_limit_reached", "message": message}}
+    )
+
+    result = await mcp_client.call_tool(
+        "retry_run", {"flow_run_id": FLOW_RUN_ID}, raise_on_error=False
+    )
+
+    assert error_text(result) == (
+        f"Prefect Cloud can't retry this run (`run_attempt_limit_reached`): {message}"
+    )
 
 
 async def test_get_run_output_says_how_to_read_a_node_that_is_not_mapped(
