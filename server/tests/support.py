@@ -196,7 +196,6 @@ def run_observation(
                 "run_attempt": 1,
                 "snapshot_id": SNAPSHOT_ID,
                 "status": status,
-                "requested_by": None,
                 "created": "2026-11-02T22:00:00Z",
             }
         ],

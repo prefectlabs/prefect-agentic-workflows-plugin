@@ -379,7 +379,6 @@ async def test_get_run_compact_marks_the_nodes_a_retry_reused(
             "run_attempt": 1,
             "snapshot_id": FLOW_RUN_ID,
             "status": "failed",
-            "requested_by": None,
             "created": "2026-11-02T22:00:00Z",
         },
         {

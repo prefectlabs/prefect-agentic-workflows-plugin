@@ -523,9 +523,10 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
         that retries inside one run attempt makes attempts of the node, and
         starts no run attempt. `run_attempt` is the run attempt the result
         describes, and `run_attempts` lists each run attempt with its
-        `status`, `requested_by`, and `created`. A node that the retry reused
-        has `reused_from` with the `run_attempt` that ran it; it kept that run
-        attempt's outputs and didn't run again.
+        `status` and `created`. A run attempt that a retry started also has
+        `requested_by`, which names who asked for the retry. A node that the
+        retry reused has `reused_from` with the `run_attempt` that ran it; it
+        kept that run attempt's outputs and didn't run again.
 
         With `wait_seconds`, the tool checks the run every few seconds and
         returns as soon as the run's status, any node's status, or any
