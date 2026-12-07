@@ -24,19 +24,46 @@ RUN_USAGE_PATH = "/agent-sessions/analytics/run-usage"
 TOKEN_USAGE_PATH = "/agent-sessions/analytics/token-usage"
 DEFAULT_RANGE = timedelta(days=7)
 TOKEN_COUNTS = ("input_tokens", "output_tokens", "total_tokens")
+CACHE_COUNTS = ("cache_read_input_tokens", "cache_creation_input_tokens")
+
+
+def cache_tokens(usage: dict[str, Any]) -> dict[str, int | None]:
+    """Return how many input tokens the provider read from its prompt cache,
+    wrote to it, and neither. Each is null unless the input and both cache
+    counts are complete."""
+    categories = {each["name"]: each["quantity"] for each in usage["categories"]}
+    counts = [
+        usage["input_tokens"],
+        *(categories.get(name, {}) for name in CACHE_COUNTS),
+    ]
+    unknown = dict.fromkeys((*CACHE_COUNTS, "uncached_input_tokens"))
+    if not all(count.get("coverage") == "complete" for count in counts):
+        return unknown
+    input_tokens, read, written = (count["reported"] for count in counts)
+    # A producer whose input count leaves out the cache would make the rest negative.
+    if read + written > input_tokens:
+        return unknown
+    return {
+        "cache_read_input_tokens": read,
+        "cache_creation_input_tokens": written,
+        "uncached_input_tokens": input_tokens - read - written,
+    }
 
 
 def tokens(contributions: dict[str, Any]) -> dict[str, Any]:
     """Return the token counts of a group of model calls, and how many calls
     and whether the counts are complete and final."""
     usage = contributions["usage"]
+    base = [usage[count] for count in TOKEN_COUNTS]
+    categories = [each["quantity"] for each in usage["categories"]]
+    # `complete` leaves out the cache counts, so a call from a runtime that
+    # reports none does not make the input, output, and total look partial.
     return {
         **{count: usage[count]["reported"] for count in TOKEN_COUNTS},
+        **cache_tokens(usage),
         "model_calls": contributions["observed_call_count"],
-        "complete": all(
-            usage[count]["coverage"] == "complete" for count in TOKEN_COUNTS
-        ),
-        "final": all(usage[count]["finality"] == "final" for count in TOKEN_COUNTS),
+        "complete": all(quantity["coverage"] == "complete" for quantity in base),
+        "final": all(quantity["finality"] == "final" for quantity in base + categories),
     }
 
 
@@ -134,6 +161,16 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
         invocations is what the node uses each time it runs. Each item of a
         mapped node is an activation, so for a mapped node that division
         gives the tokens of one item.
+
+        `input_tokens` is the whole prompt, whether or not the provider's
+        prompt cache served it. In `total`, `nodes`, and `models`,
+        `cache_read_input_tokens` and `cache_creation_input_tokens` are the
+        parts of it that the provider read from and wrote to its cache, and
+        `uncached_input_tokens` is the rest. A provider bills a cache read at
+        a fraction of the price of an uncached input token, and some bill a
+        cache write at more. The three are null unless every model call
+        reported its input and cache counts, and the cache counts fit within
+        the input.
 
         `complete` is false when some model calls didn't report a token
         count, so the sums are too low. `final` is false while a counted run
