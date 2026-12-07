@@ -79,6 +79,8 @@ An output with no outgoing edge ends a run, so `blocked` outputs count too. The 
 
 Use a `one_of` source only to put one value in one field whichever output produced it, such as the reply text from `approved_reply` or `revised_reply` in [customer-feedback-reply.plan.json](examples/customer-feedback-reply.plan.json). Every source in it must be an output of the same node, and that node's `output_selection` must be `exactly_one` or `zero_or_one`. Otherwise one run can select two of them, and the whole plan output fails with `multiple_alternatives_produced`. `validate_plan` rejects such a field with `one_of_alternatives_not_exclusive`; give each source its own field instead. Don't use `one_of` to tell outcomes apart: separate fields already say which one the run reached.
 
+When a plan output becomes available, Prefect Cloud writes a short summary of it from the output's name, field names, and field values, and the run view shows it on the Outcome node. Name the plan output and its fields for what they hold, since the summary is written from them. Set `summary` to `false` on a plan output whose value must not leave the workflow's own model providers. This switch isn't the required `summary` string from [Outputs that end a run](#outputs-that-end-a-run): that one is a field the agent writes in a node output, and this one turns off the summary Prefect Cloud writes for a plan output.
+
 ## Expectations
 
 An AgentNode output can declare `expectations`: conditions that Prefect checks against the node's inputs, its selected outputs, and its recorded tool calls and results. Prefect holds the output while it checks, and releases it to later nodes only when every expectation is met.

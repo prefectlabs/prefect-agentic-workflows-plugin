@@ -304,6 +304,7 @@ async def test_get_run_compact_leaves_out_edges_and_task_runs(
                 "status": "failed",
                 "failure_code": "required_field_missing",
                 "provenance": [{"field_name": "reply"}],
+                "summary": "The reply was not written.",
             }
         ],
     }
