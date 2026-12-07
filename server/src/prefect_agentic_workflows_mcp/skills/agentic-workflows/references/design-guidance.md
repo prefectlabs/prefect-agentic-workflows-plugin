@@ -79,8 +79,8 @@ An output with no outgoing edge ends a run, so `blocked` outputs count too. The 
 
 Prefect shows text outputs as Markdown. Write them to match.
 
-- A string field that holds prose, such as a report, a draft, or a brief, is Markdown. Say "as Markdown" in the field's `description` and in the objective. Use headings, lists, emphasis, links, code, and tables. Prefect shows raw HTML and images as text, and doesn't draw diagrams, so don't ask for them.
-- A short field, such as `summary`, `reason`, a label, or a category, holds one plain sentence or one value, with no Markdown syntax.
+- A string field that holds more than two sentences, such as a report, a draft, or a brief, is Markdown, whatever its name. Say "as Markdown" in the field's `description` and in the objective, as the examples do. Use headings, lists, emphasis, links, code, and tables. Prefect shows raw HTML and images as text, and doesn't draw diagrams, so don't ask for them.
+- A field that holds one or two sentences or one value, such as the one-sentence `summary` of an output that ends a run, a `reason`, a label, or a category, is plain text with no Markdown syntax.
 - Only a node that gives text to a tool that needs another format, such as Slack markup or an HTML email body, writes that format. Name the format in its objective and in the field's `description`. The nodes before it and the plan outputs stay in Markdown.
 - Put the format in the `description`, not in `contentMediaType`. `validate_plan` can't check `contentMediaType` on a plan output's source, and rejects the plan with `unsupported_output_schema`.
 
