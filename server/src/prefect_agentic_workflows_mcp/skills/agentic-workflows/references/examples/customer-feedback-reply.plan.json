@@ -16,7 +16,7 @@
     "draft_reply": {
       "kind": "AgentNode",
       "label": "Sort the feedback and draft a reply",
-      "objective": "Read the customer feedback in the `feedback` input. Sort it into one category: `bug` when something doesn't work as expected, `feature_request` when the customer asks for something new, `praise` when the customer is happy, or `complaint` when the customer is unhappy for any other reason. Then write a reply to the customer in under 150 words. Thank them, answer what they raised, and make no promise about dates or refunds. Select the `drafted` output with `category` and `draft`, the reply text.",
+      "objective": "Read the customer feedback in the `feedback` input. Sort it into one category: `bug` when something doesn't work as expected, `feature_request` when the customer asks for something new, `praise` when the customer is happy, or `complaint` when the customer is unhappy for any other reason. Then write a reply to the customer in Markdown, in under 150 words. Thank them, answer what they raised, and make no promise about dates or refunds. Select the `drafted` output with `category` and `draft`, the reply text.",
       "model": {"connection_id": "00000000-0000-0000-0000-000000000000", "id": "claude-opus-5-5"},
       "inputs": {
         "feedback": {
@@ -33,7 +33,7 @@
                 "type": "string",
                 "enum": ["bug", "feature_request", "praise", "complaint"]
               },
-              "draft": {"type": "string"}
+              "draft": {"type": "string", "description": "The reply to the customer, as Markdown."}
             },
             "required": ["category", "draft"],
             "additionalProperties": false
@@ -111,7 +111,7 @@
     "finish_reply": {
       "kind": "AgentNode",
       "label": "Finish the reply",
-      "objective": "Read the manager's answer in the `review` input and the draft in the `draft` input. When `review.decision` is `approved`, select the `approved_reply` output with `reply` set to `draft.draft`, copied word for word. When `review.decision` is `rejected`, rewrite the draft once so it follows the manager's `review.notes`. Keep what the draft says about the customer's feedback, keep it under 150 words, and make no promise about dates or refunds. When the notes are empty, make the reply clearer and warmer. Select the `revised_reply` output with the new reply text in `reply`. In either output, set `summary` to one sentence that says what happened to the reply, such as \"The manager approved the draft as written.\"",
+      "objective": "Read the manager's answer in the `review` input and the draft in the `draft` input. When `review.decision` is `approved`, select the `approved_reply` output with `reply` set to `draft.draft`, copied word for word. When `review.decision` is `rejected`, rewrite the draft once so it follows the manager's `review.notes`. Keep what the draft says about the customer's feedback, keep it in Markdown and under 150 words, and make no promise about dates or refunds. When the notes are empty, make the reply clearer and warmer. Select the `revised_reply` output with the new reply text in `reply`. In either output, set `summary` to one sentence that says what happened to the reply, such as \"The manager approved the draft as written.\"",
       "model": {"connection_id": "00000000-0000-0000-0000-000000000000", "id": "claude-opus-5-5"},
       "inputs": {
         "draft": {
@@ -142,7 +142,7 @@
           "schema": {
             "type": "object",
             "properties": {
-              "reply": {"type": "string"},
+              "reply": {"type": "string", "description": "The reply to the customer, as Markdown."},
               "summary": {"type": "string"}
             },
             "required": ["reply", "summary"]
@@ -152,7 +152,7 @@
           "schema": {
             "type": "object",
             "properties": {
-              "reply": {"type": "string"},
+              "reply": {"type": "string", "description": "The reply to the customer, as Markdown."},
               "summary": {"type": "string"}
             },
             "required": ["reply", "summary"]

@@ -112,7 +112,7 @@
           "schema": {
             "type": "object",
             "properties": {
-              "report": {"type": "string"},
+              "report": {"type": "string", "description": "The triage report, as Markdown."},
               "summary": {"type": "string"}
             },
             "required": ["report", "summary"],
