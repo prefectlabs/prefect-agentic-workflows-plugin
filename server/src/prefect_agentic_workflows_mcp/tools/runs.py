@@ -508,7 +508,12 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
         `failure`. A node that waits for a person has a `wait` with `kind`
         set to `human_input`, the `form_schema` to show the user, and a
         `deadline_at`. `outputs` lists the plan outputs and their status, and
-        `diagnostics` explains why a run is stuck or failed.
+        `diagnostics` explains why a run is stuck or failed. A plan output
+        can carry a `summary`, a short description Prefect Cloud writes
+        shortly after the output becomes available. It is null until it is
+        written, and stays null when the plan output turns it off, so don't
+        wait for it: `until='settled'` returns before it arrives, and reading
+        the run again a little later picks it up.
 
         A mapped node runs once for each item of one input, and has no
         `activation_id` of its own. Its `items` list each item in order, with
