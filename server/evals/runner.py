@@ -70,10 +70,17 @@ def prefect_environment(credentials: Credentials, prefect_home: Path) -> dict[st
 
 
 def agent_options(
-    workspace: Path, prefect_env: dict[str, str], model: str | None
+    workspace: Path,
+    prefect_env: dict[str, str],
+    model: str | None,
+    server: McpStdioServerConfig | None = None,
 ) -> ClaudeAgentOptions:
-    """Return the SDK options for an agent with the skill and this checkout's server."""
-    server = McpStdioServerConfig(
+    """Return the SDK options for an agent with the skill and this checkout's server.
+
+    `server` replaces the server's launch command, for example with a stub
+    that has the same tools.
+    """
+    server = server or McpStdioServerConfig(
         command="uv",
         args=[
             "run",

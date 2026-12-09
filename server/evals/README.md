@@ -16,6 +16,9 @@ and the same case can pass once and fail the next time. `uv run pytest` runs
 only `tests/`, which includes the tests of the harness and of each scenario's
 checks in `tests/eval_harness/`. Those start no agent and call no workspace.
 
+To test one decision of the agent many times without a workspace, use the
+decision cases in `decisions/`. Their [README](decisions/README.md) says how.
+
 ## Running
 
 The harness reads the sandbox from `PREFECT_API_URL` and `PREFECT_API_KEY`
