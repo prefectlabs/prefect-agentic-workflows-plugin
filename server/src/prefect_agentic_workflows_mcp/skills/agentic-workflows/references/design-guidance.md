@@ -83,6 +83,8 @@ A mapped code node runs `main` once for each item, and the mapped input's parame
 
 Before an approval or an outside write, a second agent node can check the first one's result and select `passed` or `failed`. It catches made-up links, wrong ranges, and empty results before a person spends time reviewing them. Have it run scripted checks for the mechanical rules, and use MCP tools for checks against the source system. Write each check to fail on empty input, since "no links, so no bad links" passes an empty result. Its outputs carry only its findings. When no node follows the check, its outputs end the run, so each one, `passed` included, also requires a `summary`.
 
+When every rule of the check is mechanical, such as a word limit or a forbidden word, the check can be a code node instead. Its outputs follow the same rules: `passed` and `failed` carry the findings, and when they end the run, each one requires a `summary` that the script sets.
+
 Read bounds limit what the agent loads, not what a check covers. Have it check every item in the result, and read them from a bounded list call when one holds them all, instead of one call per item. A cap on the number of items makes every busy run fail the check.
 
 Route each value from the node that produced it. Every later node that needs the draft, including the approval and the node that publishes it, takes it on an edge from the drafting node. The check's `passed` output joins as a second required input, so those nodes run only after the check passes. Don't ask an agent to pass a value through unchanged when a later node can take it on an edge instead: it can shorten or replace the value, and the later nodes then act on what it wrote.
