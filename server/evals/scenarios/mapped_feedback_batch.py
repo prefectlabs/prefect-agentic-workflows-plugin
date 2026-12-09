@@ -74,6 +74,10 @@ USER = [
     *GO_AHEAD,
 ]
 
+# Sorting a message needs judgment, so the node that maps the list is an
+# agent node. A later step, such as the report, can be a mapped code node.
+AGENT = {"AgentNode"}
+
 # A `map.key` path that ends on an ID field, such as `$.id` or `$.message_id`.
 ID_KEY = re.compile(r"^\$(\.[A-Za-z0-9_-]+)*\.[A-Za-z0-9_-]*id$", re.IGNORECASE)
 
@@ -83,7 +87,7 @@ def check_maps_the_list(plan: graph.Plan) -> Check:
     nodes = graph.nodes(plan)
     mapped = {
         node_id: found.get("input")
-        for node_id, found in graph.mapped_nodes(plan).items()
+        for node_id, found in graph.mapped_nodes(plan, AGENT).items()
         if found.get("input") in (nodes[node_id].get("inputs") or {})
     }
     return Check(
@@ -96,7 +100,8 @@ def check_maps_the_list(plan: graph.Plan) -> Check:
 def check_keyed_by_id(plan: graph.Plan) -> Check:
     """Check that each mapped node keys its items by an ID field."""
     keys = {
-        node_id: found.get("key") for node_id, found in graph.mapped_nodes(plan).items()
+        node_id: found.get("key")
+        for node_id, found in graph.mapped_nodes(plan, AGENT).items()
     }
     passed = bool(keys) and all(
         isinstance(key, str) and ID_KEY.match(key) for key in keys.values()

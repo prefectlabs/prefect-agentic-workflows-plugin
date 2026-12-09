@@ -116,3 +116,31 @@ def test_check_code_nodes_set_timeout():
     null_runtime = code_node_plan()
     null_runtime["nodes"]["fetch"]["runtime"] = None
     assert not assertions.check_code_nodes_set_timeout(null_runtime).passed
+
+
+def test_check_only_mapped_nodes_read_mapped_outputs_counts_a_mapped_code_node():
+    mapped = {"input": "item", "concurrency": 5}
+    plan = {
+        "nodes": {
+            "draft": {
+                "kind": "AgentNode",
+                "outputs": {"drafted": {}},
+                "orchestration": {"map": {**mapped, "key": "$.id"}},
+            },
+            "check": {
+                "kind": "CodeNode",
+                "outputs": {"passed": {}},
+                "orchestration": {"map": {"input": "draft", "concurrency": 5}},
+            },
+        },
+        "edges": [
+            {
+                "id": "drafted_to_check",
+                "from": {"type": "node_output", "node": "draft", "output": "drafted"},
+                "to": {"node": "check", "input": "draft"},
+            }
+        ],
+    }
+
+    assert assertions.check_only_mapped_nodes_read_mapped_outputs(plan).passed
+    assert assertions.check_maps_a_mapped_output(plan).passed
