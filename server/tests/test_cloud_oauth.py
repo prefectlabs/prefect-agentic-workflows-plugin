@@ -349,6 +349,7 @@ TOOL_ARGUMENTS: dict[str, dict[str, Any]] = {
     "list_runs": {"flow_id": FLOW_ID},
     "get_run": {"flow_run_id": FLOW_RUN_ID},
     "get_run_activity": {"flow_run_id": FLOW_RUN_ID},
+    "get_node_logs": {"flow_run_id": FLOW_RUN_ID, "activation_id": ACTIVATION_ID},
     "get_run_checks": {"flow_run_id": FLOW_RUN_ID},
     "get_flow_cost": {"flow_id": FLOW_ID},
     "get_activity_record": {"attempt_id": FLOW_RUN_ID, "record_id": FLOW_RUN_ID},

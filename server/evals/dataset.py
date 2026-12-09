@@ -9,6 +9,7 @@ from pydantic_evals.evaluators import Evaluator
 from evals.evaluators import CommonChecks, Judge, ScenarioChecks
 from evals.scenario import Outcome, Scenario, ScenarioInputs
 from evals.scenarios import (
+    code_node_invoices,
     failed_run_diagnosis,
     mapped_feedback_batch,
     mapped_lead_replies,
@@ -37,6 +38,7 @@ SCENARIOS: list[Scenario] = [
     failed_run_diagnosis.SCENARIO,
     mapped_feedback_batch.SCENARIO,
     mapped_lead_replies.SCENARIO,
+    code_node_invoices.SCENARIO,
 ]
 CASE_NAMES = [scenario.name for scenario in SCENARIOS]
 

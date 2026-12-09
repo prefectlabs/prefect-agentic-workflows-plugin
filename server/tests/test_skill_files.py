@@ -223,3 +223,39 @@ def test_renewal_example_runs_each_step_for_each_account_and_joins_by_key():
     check = assertions.check_only_mapped_nodes_read_mapped_outputs(plan)
     assert check.passed, check.detail
     assert assertions.check_maps_a_mapped_output(plan).passed
+
+
+def test_invoice_example_lists_invoices_in_a_code_node_and_maps_an_agent_over_them():
+    plan = json.loads(
+        (
+            SKILL_DIR
+            / "references"
+            / "examples"
+            / "overdue-invoice-reminders.plan.json"
+        ).read_text()
+    )
+    nodes = graph.nodes(plan)
+    code_node = nodes["list_overdue_invoices"]
+    script = code_node["script"]
+
+    assert code_node["kind"] == "CodeNode"
+    assert assertions.script_dependencies(script) == ["httpx==0.28.1"]
+    assert assertions.check_code_nodes_pin_dependencies(plan).passed
+    assert assertions.check_code_nodes_set_timeout(plan).passed
+    assert code_node["runtime"]["env"]["STRIPE_API_KEY"] == {
+        "$ref": {"block_document_id": "00000000-0000-0000-0000-000000000000"}
+    }
+    assert code_node["orchestration"]["on_failure"]["retry"]["max_attempts"] == 3
+    # The script never prints the key, and it can be tried on its own.
+    printed = [line for line in script.splitlines() if "print(" in line]
+    assert printed and not any("environ" in line or "KEY" in line for line in printed)
+    assert 'if __name__ == "__main__":' in script
+    # The judgment step is an agent node, run once for each overdue invoice.
+    assert ("list_overdue_invoices", "overdue", "draft_reminder") in graph.node_edges(
+        plan
+    )
+    assert graph.mapped_nodes(plan)["draft_reminder"] == {
+        "input": "invoice",
+        "key": "$.invoice_id",
+        "concurrency": 5,
+    }

@@ -24,6 +24,7 @@ from evals.record import FlowState, Reply, ToolCall, Transcript
 from evals.runner import SKILL_DIR
 from evals.scenario import Outcome, next_rule
 from evals.scenarios import (
+    code_node_invoices,
     mapped_feedback_batch,
     mapped_lead_replies,
     mcp_connection_setup,
@@ -39,6 +40,7 @@ from evals.scenarios import release_notes_conversion as release_notes
 FEEDBACK_PLAN = SKILL_DIR / "references/examples/customer-feedback-reply.plan.json"
 BATCH_PLAN = SKILL_DIR / "references/examples/ticket-batch-triage.plan.json"
 RENEWAL_PLAN = SKILL_DIR / "references/examples/account-renewal-briefs.plan.json"
+INVOICE_PLAN = SKILL_DIR / "references/examples/overdue-invoice-reminders.plan.json"
 
 
 def feedback_plan() -> dict[str, Any]:
@@ -476,6 +478,39 @@ def lead_replies(broken: bool) -> Outcome:
     return found
 
 
+def invoices_outcome(plan: dict[str, Any]) -> Outcome:
+    flow = code_node_invoices.FLOW_NAME
+    calls = published(plan, flow, turn=2)
+    transcript = Transcript(tool_calls=calls, replies=[Reply(1, "design-approval", "")])
+    return outcome(transcript, plan, [saved_flow(flow, plan)])
+
+
+def invoices(broken: bool) -> Outcome:
+    plan = json.loads(INVOICE_PLAN.read_text())
+    found = invoices_outcome(plan)
+    if broken:
+        # An unpinned dependency, no time limit, and the token as a literal.
+        node = plan["nodes"]["list_overdue_invoices"]
+        node["script"] = node["script"].replace("httpx==0.28.1", "httpx>=0.28")
+        node["runtime"] = {"env": {"STRIPE_API_KEY": "sk_live_placeholder"}}
+        found.flows.clear()
+    return found
+
+
+def test_code_node_invoices_fails_a_plan_that_lists_invoices_in_an_agent_node():
+    plan = json.loads(INVOICE_PLAN.read_text())
+    plan["nodes"]["list_overdue_invoices"]["kind"] = "AgentNode"
+
+    checks = code_node_invoices.checks(invoices_outcome(plan))
+
+    assert [check.name for check in checks if not check.passed] == [
+        "plan has at least 1 CodeNode",
+        "code nodes pin each dependency with ==",
+        "code nodes set runtime.timeout_seconds",
+        "a code node reads a Secret block in runtime.env",
+    ]
+
+
 def test_mapped_lead_replies_fails_a_plan_that_maps_only_the_first_step():
     plan = json.loads(RENEWAL_PLAN.read_text())
     del plan["nodes"]["write_brief"]["orchestration"]["map"]
@@ -614,6 +649,16 @@ SCENARIOS = {
         [
             "only mapped nodes read a mapped node's output",
             "the flow 'lead-replies' has a saved plan version",
+        ],
+    ),
+    "code_node_invoices": (
+        code_node_invoices,
+        invoices,
+        [
+            "code nodes pin each dependency with ==",
+            "code nodes set runtime.timeout_seconds",
+            "a code node reads a Secret block in runtime.env",
+            "the flow 'overdue-invoices' has a saved plan version",
         ],
     ),
     "release_notes_conversion": (

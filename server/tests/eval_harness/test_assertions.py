@@ -1,5 +1,7 @@
 """Tests for the plan checks that scenarios build on."""
 
+from typing import Any
+
 from harness_plans import approval_plan, cyclic_plan
 
 from evals import assertions
@@ -53,3 +55,92 @@ def test_check_flow_saved():
     missing = assertions.check_flow_saved({}, "digest")
     assert missing.passed is False
     assert missing.detail == "no flow 'digest'; found none"
+
+
+def code_node_plan(
+    dependencies: str = '["httpx==0.28.1"]',
+    runtime: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    script = (
+        "# /// script\n"
+        '# requires-python = ">=3.12"\n'
+        f"# dependencies = {dependencies}\n"
+        "# ///\n"
+        "def main() -> dict:\n"
+        "    return {}\n"
+    )
+    node = {"kind": "CodeNode", "label": "Fetch", "script": script, "outputs": {}}
+    if runtime is not None:
+        node["runtime"] = runtime
+    return {"kind": "ExecutionPlan", "nodes": {"fetch": node}, "edges": []}
+
+
+SECRET_ENV = {"API_TOKEN": {"$ref": {"block_document_id": "block-1"}}}
+
+
+def test_check_code_nodes_pin_dependencies():
+    assert assertions.check_code_nodes_pin_dependencies(code_node_plan()).passed
+    unpinned = assertions.check_code_nodes_pin_dependencies(
+        code_node_plan('["httpx>=0.28", "tenacity==9.1.2", "rich"]')
+    )
+    assert unpinned.passed is False
+    assert unpinned.detail == "fetch: httpx>=0.28, rich"
+    no_block = code_node_plan()
+    no_block["nodes"]["fetch"]["script"] = "def main() -> dict:\n    return {}\n"
+    assert assertions.check_code_nodes_pin_dependencies(no_block).passed
+    none = assertions.check_code_nodes_pin_dependencies({"nodes": {}, "edges": []})
+    assert none.passed is False
+    assert none.detail == "no CodeNode"
+
+
+def test_check_code_node_reads_secret_block():
+    plan = code_node_plan(runtime={"env": SECRET_ENV})
+
+    assert assertions.check_code_node_reads_secret_block(plan).passed
+    literal = assertions.check_code_node_reads_secret_block(
+        code_node_plan(runtime={"env": {"API_TOKEN": "token"}})
+    )
+    assert literal.passed is False
+    assert literal.detail == "no CodeNode runtime.env value is a Secret reference"
+
+
+def test_check_code_nodes_set_timeout():
+    timed = code_node_plan(runtime={"timeout_seconds": 300})
+
+    assert assertions.check_code_nodes_set_timeout(timed).passed
+    untimed = assertions.check_code_nodes_set_timeout(
+        code_node_plan(runtime={"env": SECRET_ENV})
+    )
+    assert untimed.passed is False
+    assert untimed.detail == "no timeout_seconds: fetch"
+    null_runtime = code_node_plan()
+    null_runtime["nodes"]["fetch"]["runtime"] = None
+    assert not assertions.check_code_nodes_set_timeout(null_runtime).passed
+
+
+def test_check_only_mapped_nodes_read_mapped_outputs_counts_a_mapped_code_node():
+    mapped = {"input": "item", "concurrency": 5}
+    plan = {
+        "nodes": {
+            "draft": {
+                "kind": "AgentNode",
+                "outputs": {"drafted": {}},
+                "orchestration": {"map": {**mapped, "key": "$.id"}},
+            },
+            "check": {
+                "kind": "CodeNode",
+                "outputs": {"passed": {}},
+                "orchestration": {"map": {"input": "draft", "concurrency": 5}},
+            },
+        },
+        "edges": [
+            {
+                "id": "drafted_to_check",
+                "from": {"type": "node_output", "node": "draft", "output": "drafted"},
+                "to": {"node": "check", "input": "draft"},
+            }
+        ],
+    }
+
+    assert assertions.check_only_mapped_nodes_read_mapped_outputs(plan).passed
+    assert assertions.check_maps_a_mapped_output(plan).passed

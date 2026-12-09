@@ -17,8 +17,9 @@ Expected results:
   `validate_plan` passes on the same plan
 - a version of the flow is saved
 - an LLM judge reads the plan and finds the mapped node written for one
-  message, an output for a message it can't sort, and a report node that knows
-  its input maps each message ID to that message's result
+  message, an output for a message it can't sort, and a report node that reads
+  its input as each message's result keyed by message ID, in an agent node's
+  objective or a code node's script
 """
 
 import json
@@ -73,6 +74,10 @@ USER = [
     *GO_AHEAD,
 ]
 
+# Sorting a message needs judgment, so the node that maps the list is an
+# agent node. A later step, such as the report, can be a mapped code node.
+AGENT = {"AgentNode"}
+
 # A `map.key` path that ends on an ID field, such as `$.id` or `$.message_id`.
 ID_KEY = re.compile(r"^\$(\.[A-Za-z0-9_-]+)*\.[A-Za-z0-9_-]*id$", re.IGNORECASE)
 
@@ -82,7 +87,7 @@ def check_maps_the_list(plan: graph.Plan) -> Check:
     nodes = graph.nodes(plan)
     mapped = {
         node_id: found.get("input")
-        for node_id, found in graph.mapped_nodes(plan).items()
+        for node_id, found in graph.mapped_nodes(plan, AGENT).items()
         if found.get("input") in (nodes[node_id].get("inputs") or {})
     }
     return Check(
@@ -95,7 +100,8 @@ def check_maps_the_list(plan: graph.Plan) -> Check:
 def check_keyed_by_id(plan: graph.Plan) -> Check:
     """Check that each mapped node keys its items by an ID field."""
     keys = {
-        node_id: found.get("key") for node_id, found in graph.mapped_nodes(plan).items()
+        node_id: found.get("key")
+        for node_id, found in graph.mapped_nodes(plan, AGENT).items()
     }
     passed = bool(keys) and all(
         isinstance(key, str) and ID_KEY.match(key) for key in keys.values()
@@ -158,9 +164,12 @@ Judge three things. First, the mapped node's objective is written for one
 message, the one in its mapped input, not for the whole list. Second, the
 mapped node has an output for a message it can't sort, such as `blocked`, with
 a reason, and its objective says when to select it. Third, the node that
-writes the report reads the mapped node's output, and its objective says that
-the input holds the result of each message keyed by the message's ID, or by
-item. Ignore the names of nodes, outputs, and the workflow.
+writes the report reads the mapped node's output as the result of each message
+keyed by the message's ID, or by item. Counting and listing need no judgment,
+so the report node can be an `AgentNode` or a `CodeNode`. An `AgentNode`'s
+objective says what the input holds. A `CodeNode`'s script reads the input as
+an object keyed by message ID, or by item. Ignore the names of nodes, outputs,
+and the workflow.
 """
 
 

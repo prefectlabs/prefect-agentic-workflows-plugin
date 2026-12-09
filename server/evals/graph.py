@@ -102,10 +102,16 @@ def node_map(node: dict[str, Any]) -> dict[str, Any] | None:
     return found if isinstance(found, dict) else None
 
 
-def mapped_nodes(plan: Plan) -> dict[str, dict[str, Any]]:
-    """Return the `map` of each mapped agent node, by node ID."""
+# The node kinds that can map an input.
+MAPPABLE_KINDS = {"AgentNode", "CodeNode"}
+
+
+def mapped_nodes(
+    plan: Plan, kinds: set[str] = MAPPABLE_KINDS
+) -> dict[str, dict[str, Any]]:
+    """Return the `map` of each mapped node of one of `kinds`, by node ID."""
     return {
         node_id: found
         for node_id, node in nodes(plan).items()
-        if node.get("kind") == "AgentNode" and (found := node_map(node)) is not None
+        if node.get("kind") in kinds and (found := node_map(node)) is not None
     }

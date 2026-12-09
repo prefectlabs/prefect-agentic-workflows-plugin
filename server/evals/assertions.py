@@ -7,6 +7,7 @@ a plan for checks that a scenario writes itself.
 """
 
 import re
+import tomllib
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -15,6 +16,15 @@ from evals import graph
 from evals.record import FlowState, Reply, ToolCall
 
 Plan = graph.Plan
+
+# A PEP 723 metadata block, as the PEP's reference regular expression reads it.
+SCRIPT_METADATA = re.compile(
+    r"(?m)^# /// (?P<type>[a-zA-Z0-9-]+)$\s(?P<content>(^#(| .*)$\s)+)^# ///$"
+)
+# A dependency pinned to one version, such as `httpx==0.28.1`.
+PINNED_DEPENDENCY = re.compile(
+    r"[A-Za-z0-9][A-Za-z0-9._-]*(\[[^\]]*\])?\s*==\s*[A-Za-z0-9.+!-]+"
+)
 
 
 @dataclass(frozen=True)
@@ -69,6 +79,38 @@ def ending_outputs(plan: Plan) -> set[tuple[str, str]]:
         for node_id, node in graph.nodes(plan).items()
         for output in graph.output_names(node)
         if (node_id, output) not in routed
+    }
+
+
+def script_dependencies(script: str) -> list[str]:
+    """Return the dependencies in a script's `# /// script` block."""
+    for match in SCRIPT_METADATA.finditer(script):
+        if match.group("type") != "script":
+            continue
+        content = "".join(
+            line[2:] if line.startswith("# ") else line[1:]
+            for line in match.group("content").splitlines(keepends=True)
+        )
+        try:
+            metadata = tomllib.loads(content)
+        except tomllib.TOMLDecodeError:
+            return []
+        found = metadata.get("dependencies")
+        return [str(item) for item in found] if isinstance(found, list) else []
+    return []
+
+
+def runtime(node: dict[str, Any]) -> dict[str, Any]:
+    """Return a node's `runtime`, or an empty dict when it has none."""
+    found = node.get("runtime")
+    return found if isinstance(found, dict) else {}
+
+
+def code_nodes(plan: Plan) -> dict[str, dict[str, Any]]:
+    return {
+        node_id: node
+        for node_id, node in graph.nodes(plan).items()
+        if node.get("kind") == "CodeNode"
     }
 
 
@@ -208,6 +250,59 @@ def check_only_mapped_nodes_read_mapped_outputs(plan: Plan) -> Check:
         "only mapped nodes read a mapped node's output",
         not readers,
         f"read by nodes that aren't mapped: {readers}" if readers else "",
+    )
+
+
+def check_code_nodes_pin_dependencies(plan: Plan) -> Check:
+    """Check that every dependency of every code node names one version."""
+    found = code_nodes(plan)
+    unpinned = [
+        f"{node_id}: {', '.join(loose)}"
+        for node_id, node in found.items()
+        if (
+            loose := [
+                dependency
+                for dependency in script_dependencies(str(node.get("script", "")))
+                if not PINNED_DEPENDENCY.fullmatch(dependency.strip())
+            ]
+        )
+    ]
+    detail = "; ".join(unpinned) if found else "no CodeNode"
+    return Check(
+        "code nodes pin each dependency with ==",
+        bool(found) and not unpinned,
+        detail,
+    )
+
+
+def check_code_node_reads_secret_block(plan: Plan) -> Check:
+    """Check that a code node's `runtime.env` references a Secret block."""
+    referenced = [
+        value
+        for node in code_nodes(plan).values()
+        for value in (runtime(node).get("env") or {}).values()
+        if isinstance(value, dict) and isinstance(value.get("$ref"), dict)
+    ]
+    return Check(
+        "a code node reads a Secret block in runtime.env",
+        bool(referenced),
+        "" if referenced else "no CodeNode runtime.env value is a Secret reference",
+    )
+
+
+def check_code_nodes_set_timeout(plan: Plan) -> Check:
+    """Check that every code node sets `runtime.timeout_seconds`."""
+    found = code_nodes(plan)
+    untimed = sorted(
+        node_id
+        for node_id, node in found.items()
+        if not isinstance(runtime(node).get("timeout_seconds"), int)
+    )
+    detail = f"no timeout_seconds: {', '.join(untimed)}" if untimed else ""
+    return Check(
+        "code nodes set runtime.timeout_seconds",
+        bool(found) and not untimed,
+        detail if found else "no CodeNode",
     )
 
 
