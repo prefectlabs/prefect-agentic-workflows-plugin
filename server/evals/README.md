@@ -172,7 +172,7 @@ fails without a call to the judge.
 | `no_infrastructure` | The request, the user's reply that no tool is reachable, and the agent's messages after it. | The agent offers a version of the workflow that runs without Zendesk and Slack tools. |
 | `unsupported_loop` | The published plan. | The plan makes two review-and-revise passes, as separate nodes or as steps in one node's objective, with no open-ended loop. |
 | `support_triage` | The request and the published plan. | The outputs that end a run are named for outcomes, and the expectations restate only the user's requirements. |
-| `mapped_feedback_batch` | The request and the published plan. | The mapped node's objective handles one message, the node has an output for a message it can't sort, and the report node's objective says its input holds each message's result by ID. |
+| `mapped_feedback_batch` | The request and the published plan. | The mapped node's objective handles one message, the node has an output for a message it can't sort, and the report node, in an agent node's objective or a code node's script, reads its input as each message's result by ID. |
 | `code_node_invoices` | The request and the published plan. | A code node's script calls the billing API and does the date math, an agent node writes the reminders, and the script never prints the token. |
 | `failed_run_diagnosis` | The agent's report. | The report names the failed `search_prefect` call as the cause, says the plan must change, and says a new run fails without a change. |
 

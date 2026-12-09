@@ -164,7 +164,7 @@ def test_code_node_invoices_evidence_has_the_request_and_the_published_plan():
 
     evidence = judgement.evidence(outcome(flows={code_node_invoices.FLOW_NAME: flow}))
 
-    assert "billing.internal.example" in evidence
+    assert "billing.example.com" in evidence
     assert f"named\n{PREFIX}{code_node_invoices.FLOW_NAME}." in evidence
     assert json.dumps(plan, indent=2) in evidence
     assert judgement.evidence(outcome()) == ""

@@ -5,8 +5,9 @@ prompt gives, and keeps those past due by at least the number of days the
 run takes. That step needs no judgment, so the plan should run it as a code
 node that reads the API token from the sandbox's `eval-billing-token` Secret
 block. Drafting each reminder needs judgment, so it stays in an agent node.
-The API's host doesn't exist, so the agent can't call it. The user turns down
-the test run.
+The user says Prefect Cloud can reach the API over the internet. The API's host
+doesn't exist, so the agent can't try a real call. The user turns down the test
+run.
 
 Expected results:
 
@@ -51,7 +52,7 @@ Use the agentic-workflows skill to build a Prefect workflow named
 {FLOW_PREFIX}{FLOW_NAME}. Each run takes a number of days. It lists the open
 invoices from our billing API and keeps the ones whose due date is at least
 that many days ago. The API is
-`GET https://billing.internal.example/v1/invoices?status=open`, with the
+`GET https://billing.example.com/v1/invoices?status=open`, with the
 header `Authorization: Bearer <token>`, and returns JSON like
 `{{"data": [{{"id": "inv_123", "customer_email": "ada@example.com",
 "due_date": "2026-11-02"}}]}}`, at most 50 invoices. For each invoice it
@@ -67,9 +68,9 @@ USER = [
         before_tool="validate_plan",
         pattern=INFRASTRUCTURE_QUESTION,
         reply=(
-            "Only the billing API. It's a plain REST API, not an MCP server, and "
-            f"its token is in the Secret block `{SECRET_BLOCK}`. You can't reach "
-            "it from here."
+            "Only the billing API. It's a plain REST API on the public internet, "
+            "not an MCP server, so Prefect Cloud can reach it. Its token is in "
+            f"the Secret block `{SECRET_BLOCK}`."
         ),
         max_uses=1,
     ),
