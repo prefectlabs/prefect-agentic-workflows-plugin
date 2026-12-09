@@ -27,7 +27,7 @@ Use a Deployment node for work that already runs as a Prefect deployment, or tha
 
 ## Code nodes
 
-A code node runs a Python script with no model, in a new sandbox for each attempt. Use one for a step that needs no judgment: parsing, a transform, arithmetic, or a call to an API whose requests and responses have a known shape. A step that reads text, decides, or writes prose stays in an agent node. [overdue-invoice-reminders.plan.json](examples/overdue-invoice-reminders.plan.json) lists overdue invoices from the Stripe API in a code node, and maps an agent node over them to write each reminder.
+A code node runs a Python script with no model. Use one for a step that needs no judgment: parsing, a transform, arithmetic, or a call to an API whose requests and responses have a known shape. A step that reads text, decides, or writes prose stays in an agent node. [overdue-invoice-reminders.plan.json](examples/overdue-invoice-reminders.plan.json) lists overdue invoices from the Stripe API in a code node, and maps an agent node over them to write each reminder.
 
 Write the script yourself unless the user gives one. It defines `main`, whose keyword arguments are the node's inputs and whose return selects its outputs. `get_schema` and the findings of `validate_plan` give the rules for `main`, its annotations, and the dependency block.
 
@@ -68,7 +68,7 @@ The object has the 1 MiB limit of one node output, and every item's value counts
 
 Every item of a mapped agent node is a separate agent session, so a run's tokens grow with the number of items. Give the mapped node only the tools and the context that one item needs.
 
-A mapped code node runs `main` once for each item, and the mapped input's parameter gets that one item. Each item's attempt runs in a new sandbox that installs the dependencies again. Set `runtime.timeout_seconds` for one item's work: an item that hangs holds one of the `concurrency` slots until it times out.
+A mapped code node runs `main` once for each item, and the mapped input's parameter gets that one item. Each item installs the dependencies again. Set `runtime.timeout_seconds` for one item's work: an item that hangs holds one of the `concurrency` slots until it times out.
 
 ```json
 "runtime": {"timeout_seconds": 120},
@@ -162,7 +162,7 @@ Last verified: 2026-12-09, against Prefect Cloud's plan validation and documenta
 - Tools come only from remote MCP servers over Streamable HTTP, not stdio and not `/sse` URLs. Reference a server through its MCP connection (`"type": "connection"`), as [mcp-connections.md](mcp-connections.md) shows. An inline server (`"type": "http"`) is for an account without MCP connections.
 - An inline server URL has no credentials, query string, fragment, or `;` parameters. A sensitive header or query value, such as `Authorization` or any name containing `token`, `secret`, `password`, or `apikey`, must be `{"$ref": {"block_document_id": "<id>"}}`.
 - No cycles: a loop becomes a fixed number of steps or a human checkpoint.
-- A code node's script is at most 128 KiB, and its dependencies come from PyPI. An attempt has 2 GiB of memory, which the install and the script share. One output value is at most 1 MiB, and all of them together at most 4 MiB. `runtime.timeout_seconds` is from 1 to 86,340 (23 hours 59 minutes), and defaults to 86,340. `runtime.env` has at most 100 entries, a value is at most 32,768 characters, all of them at most 256 KiB, and no name starts with `UV_` or `PREFECT_CODE_NODE_`. The script can reach the internet. A code node's outputs take no `expectations`.
+- A code node's script is at most 128 KiB, and its dependencies come from PyPI. One output value is at most 1 MiB, and all of them together at most 4 MiB. `runtime.timeout_seconds` is from 1 to 86,340 (23 hours 59 minutes), and defaults to 86,340. `runtime.env` has at most 100 entries, a value is at most 32,768 characters, all of them at most 256 KiB, and no name starts with `UV_` or `PREFECT_CODE_NODE_`. The script can reach the internet. A code node's outputs take no `expectations`.
 - Agent and code nodes can be mapped. A mapped node runs at most 100 items, at most 100 of them at once, and its gathered output has the 1 MiB limit of one node output. See [Mapped nodes](#mapped-nodes).
 - Node `orchestration.on_failure.retry` runs a failed agent or code node again, with `max_attempts` of at most 10. An agent node retries an output that misses an expectation and a failure that another attempt can fix, such as a timeout. A code node retries every failure except `invalid_configuration`, `credential_reference_unavailable`, and `code_node_disabled`. Node `orchestration.limits` validates, but the runtime doesn't apply it, and a mapped node can't set it. Use plan-level `max_active_nodes` and `max_active_child_flow_runs`, or a mapped node's `map.concurrency`, to limit concurrency.
 - Timer nodes and `evaluate_when` set to `manual` can't be activated. A root node can't use `any_upstream_terminal`.

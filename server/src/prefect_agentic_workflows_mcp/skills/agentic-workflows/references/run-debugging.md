@@ -38,19 +38,17 @@ Each log has a `source`: `install` for the dependency install, `stdout` and `std
 |---|---|---|
 | `script_failed` | The script raised an exception. | Read the traceback at the end of the logs, and fix the script. |
 | `script_exited` | The script's process ended before `main` returned. | Look for `sys.exit`, `os._exit`, or a signal in the last logs. |
-| `memory_limit_exceeded` | The install and the script used more than 2 GiB. | Process less data at a time, or map over smaller items. |
+| `memory_limit_exceeded` | The install and the script used more memory than an attempt has. | Process less data at a time, or map over smaller items. |
 | `output_rejected` | `main` returned a value that doesn't match the node's outputs. | Return only declared outputs, as JSON that matches each schema and `output_selection`, with each value at most 1 MiB and all of them at most 4 MiB. |
 | `dependency_install_failed` | The dependency install failed. | Read the `install` logs. Each dependency needs a wheel on PyPI for Linux x86_64. A network error to PyPI can pass on a retry of the run. |
 | `time_limit_exceeded` | The script ran past `runtime.timeout_seconds`. | Raise the timeout, or make the script finish sooner. |
-| `runtime_unavailable` | Prefect couldn't start the script's sandbox. | Retry the run. When it keeps failing, the user contacts Prefect support. |
-| `runtime_lost` | Prefect lost contact with the script's sandbox. | Retry the run. When it keeps failing, the user contacts Prefect support. |
+| `runtime_unavailable` | Prefect couldn't start the script. | Retry the run. When it keeps failing, the user contacts Prefect support. |
+| `runtime_lost` | Prefect lost contact with the running script. | Retry the run. When it keeps failing, the user contacts Prefect support. |
 | `code_node_disabled` | Code nodes are turned off for the account. | The user contacts Prefect support. |
 | `credential_reference_unavailable` | A Secret block in `runtime.env` is missing or can't be read, or the `runtime.env` values are too large. | Reference a Secret block from `list_secret_blocks`, or make the `runtime.env` values smaller. Publish, and run again. |
 | `invalid_configuration` | The node's configuration isn't valid. | Fix the plan, publish, and run again. |
 
 A fix to the script is a plan change, so get the user's approval before you publish it.
-
-When `get_node_logs` returns a `state` of `PENDING` with a message that the account is at its code node limit, the node hasn't failed. It starts when another code node in the account ends.
 
 ## A node that failed its checks
 
