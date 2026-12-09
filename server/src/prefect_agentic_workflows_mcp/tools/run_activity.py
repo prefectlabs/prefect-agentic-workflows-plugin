@@ -25,7 +25,8 @@ from prefect_agentic_workflows_mcp.workspace_api import (
 PAGE_LIMIT = 100
 # The most items that `get_run_activity` reads from one attempt's session.
 MAX_ITEMS_READ = 2_000
-# The longest `get_run_activity` result, in characters of compact JSON. Claude
+# The longest `get_run_activity` or `get_node_logs` result, in characters of
+# compact JSON. Claude
 # Code warns about a tool result above 10,000 tokens and cuts one at 25,000.
 MAX_RESULT_CHARACTERS = 40_000
 # The longest content value of an item in `get_run_activity`. A failed item

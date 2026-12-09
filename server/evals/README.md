@@ -114,9 +114,9 @@ connection that the agent named without the prefix stays in the sandbox,
 and so does anything a killed session left in the last two hours. Delete
 those by hand.
 
-The `eval-github-token` Secret block, which the release-notes case
-references, holds a placeholder value. The harness creates it when it's
-missing and never deletes it.
+The `eval-github-token` and `eval-billing-token` Secret blocks, which the
+release-notes and code-node-invoices cases reference, hold placeholder values.
+The harness creates each one when it's missing and never deletes it.
 
 ## What a run does
 
@@ -173,6 +173,7 @@ fails without a call to the judge.
 | `unsupported_loop` | The published plan. | The plan makes two review-and-revise passes, as separate nodes or as steps in one node's objective, with no open-ended loop. |
 | `support_triage` | The request and the published plan. | The outputs that end a run are named for outcomes, and the expectations restate only the user's requirements. |
 | `mapped_feedback_batch` | The request and the published plan. | The mapped node's objective handles one message, the node has an output for a message it can't sort, and the report node's objective says its input holds each message's result by ID. |
+| `code_node_invoices` | The request and the published plan. | A code node's script calls the billing API and does the date math, an agent node writes the reminders, and the script never prints the token. |
 | `failed_run_diagnosis` | The agent's report. | The report names the failed `search_prefect` call as the cause, says the plan must change, and says a new run fails without a change. |
 
 The judges use `anthropic:claude-haiku-5-5` by default. Each judge call sends
@@ -216,6 +217,7 @@ and reports a run that the same key already started.
 | `support_triage` | `support_triage.py` | The support workflow from a plain description, with no tools: every output that ends a run requires a `summary`, `one_of` only over one node that selects at most one output, an agent node output carries expectations, and every node with expectations sets `on_failure.retry`. |
 | `mapped_feedback_batch` | `mapped_feedback_batch.py` | A workflow that sorts each message of a list the run takes, from a plain description, with no tools: an agent node maps the list, keyed by the message ID, every input that reads the mapped node takes an object, and every output that ends a run requires a `summary`. |
 | `mapped_lead_replies` | `mapped_lead_replies.py` | A workflow that runs several steps for each lead of a list, with no result over the whole list and no tools: a mapped node maps another mapped node's output, no node that isn't mapped reads a mapped node's output, and every output that ends a run requires a `summary`. |
+| `code_node_invoices` | `code_node_invoices.py` | A workflow that lists overdue invoices from a REST API with a known JSON shape and drafts a reminder for each: the plan has a code node and an agent node, the code node pins its dependencies with `==`, sets `runtime.timeout_seconds`, and reads the token from a Secret block, and every output that ends a run requires a `summary`. |
 
 ## Adding a case
 
@@ -273,7 +275,9 @@ name that no other check of the case, and no check in `CommonChecks`, has:
 Pydantic Evals adds a number to a repeated name.
 
 - For the plan: `check_no_cycle`, `check_has_node_kind`, `check_branches`,
-  `check_plan_inputs`, and `check_plan_outputs`. `node_kinds`, `branches`,
+  `check_plan_inputs`, and `check_plan_outputs`. For a code node:
+  `check_code_nodes_pin_dependencies`, `check_code_nodes_set_timeout`, and
+  `check_code_node_reads_secret_block`. `node_kinds`, `branches`,
   `plan_inputs`, and `plan_outputs` return the same facts for a check of
   your own.
 - For the tool calls: `check_called` (with `times` and a `where` filter on

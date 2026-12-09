@@ -11,10 +11,11 @@ Use these steps when the user asks why a run failed, stalled, or ended on an une
 
 1. Call `get_run` with `compact`. Read `diagnostics`, each node's `status` and `failure`, and each node's `selected_outputs`.
 2. For each node whose `failure` code is `expectation_violated`, `expectation_inconclusive`, or `verification_unavailable`, follow [A node that failed its checks](#a-node-that-failed-its-checks). For a node with `items`, follow [A mapped node that failed](#a-mapped-node-that-failed) first.
-3. For each other agent node that failed, or that selected an output the design treats as failure, call `get_run_activity` with the node's `activation_id`. It returns the node's model calls and tool calls in order. A model call's `output` shows what the model wrote and which tools it called. A tool call shows its `arguments` and `result`.
-4. Look at the failed calls first, then at the last calls before the node ended. The cause can be a call that succeeded with an unexpected result, or a model call that chose the wrong output.
-5. Content is cut to 300 characters, or 2,000 for a failed call. When the cut part can explain the failure, call `get_activity_record` with the attempt's `attempt_id` and the call's `record_id` to read it in full. A model call's full `input` has the node's request and the upstream outputs it received.
-6. Base the answer on what the calls show. Quote the error text, and say which node and attempt it came from. A node can retry inside one run attempt: an attempt with the status `superseded` or `verification_retry` was followed by another attempt, and the last attempt decides the node's outcome.
+3. For each code node that failed, follow [A code node that failed](#a-code-node-that-failed).
+4. For each other agent node that failed, or that selected an output the design treats as failure, call `get_run_activity` with the node's `activation_id`. It returns the node's model calls and tool calls in order. A model call's `output` shows what the model wrote and which tools it called. A tool call shows its `arguments` and `result`.
+5. Look at the failed calls first, then at the last calls before the node ended. The cause can be a call that succeeded with an unexpected result, or a model call that chose the wrong output.
+6. Content is cut to 300 characters, or 2,000 for a failed call. When the cut part can explain the failure, call `get_activity_record` with the attempt's `attempt_id` and the call's `record_id` to read it in full. A model call's full `input` has the node's request and the upstream outputs it received.
+7. Base the answer on what the calls show. Quote the error text, and say which node and attempt it came from. A node can retry inside one run attempt: an attempt with the status `superseded` or `verification_retry` was followed by another attempt, and the last attempt decides the node's outcome.
 
 ## A mapped node that failed
 
@@ -23,9 +24,33 @@ A mapped node runs one item for each element of a list, and lists them in `items
 - `invalid_mapped_value`: the value the node maps isn't an array or an object, or an item's `map.key` is missing, isn't a string or an integer, or repeats another item's key. No item ran. Read the node that produced the list, or the plan input the run started with, and fix it or the key path.
 - `too_many_mapped_items`: the list had more than 100 items, and no item ran. Bound the list where it's made, as [design-guidance.md](design-guidance.md#mapped-nodes) says.
 - `output_size_limit_exceeded`: the items' values for one output add up to more than 1 MiB. Prefect stops starting items once they do, so some items can show `not_started`. Make each item's output smaller, or map over fewer items.
-- Any other code is the code of the first item that failed, crashed, or timed out. Prefect started no more items after it, and the items that were running finished. Find the items whose `status` is `failed`, `crashed`, or `timed_out`, name them by `key`, and explain each one from [Find what went wrong](#find-what-went-wrong) step 2 or 3 with its `activation_id`. Items with the status `not_started` never ran.
+- Any other code is the code of the first item that failed, crashed, or timed out. Prefect started no more items after it, and the items that were running finished. Find the items whose `status` is `failed`, `crashed`, or `timed_out`, name them by `key`, and explain each one from [Find what went wrong](#find-what-went-wrong) step 2, 3, or 4 with its `activation_id`. Items with the status `not_started` never ran.
 
 The node passes on no outputs when it fails, even from items that completed. Read a completed item's output with `get_run_output` and the item's `activation_id`. To keep one bad item from failing the batch, the node needs a `blocked` output that its objective tells the agent to select.
+
+## A code node that failed
+
+A code node runs a script, so its logs explain a failure. Call `get_node_logs` with the run's ID and the node's `activation_id`, or a mapped item's. It returns each attempt with its logs, oldest first. Read the last attempt first: its failure is the node's `failure.code` in `get_run`. An earlier attempt's `failure_code` says why it was retried. When an attempt's `logs_left_out` is above 0, pass its number as `attempt` to read more of its logs. When its `logs_unread` is true, the attempt wrote 400 logs or more, and the list has only its first 200 and its latest 200.
+
+Each log has a `source`: `install` for the dependency install, `stdout` and `stderr` for the script's output, and `runner` for the traceback of a script that raised. Quote the error lines, and say which attempt they came from.
+
+| `failure.code` | What happened | What to do |
+|---|---|---|
+| `script_failed` | The script raised an exception. | Read the traceback at the end of the logs, and fix the script. |
+| `script_exited` | The script's process ended before `main` returned. | Look for `sys.exit`, `os._exit`, or a signal in the last logs. |
+| `memory_limit_exceeded` | The install and the script used more than 2 GiB. | Process less data at a time, or map over smaller items. |
+| `output_rejected` | `main` returned a value that doesn't match the node's outputs. | Return only declared outputs, as JSON that matches each schema and `output_selection`, with each value at most 1 MiB and all of them at most 4 MiB. |
+| `dependency_install_failed` | The dependency install failed. | Read the `install` logs. Each dependency needs a wheel on PyPI for Linux x86_64. A network error to PyPI can pass on a retry of the run. |
+| `time_limit_exceeded` | The script ran past `runtime.timeout_seconds`. | Raise the timeout, or make the script finish sooner. |
+| `runtime_unavailable` | Prefect couldn't start the script's sandbox. | Retry the run. When it keeps failing, the user contacts Prefect support. |
+| `runtime_lost` | Prefect lost contact with the script's sandbox. | Retry the run. When it keeps failing, the user contacts Prefect support. |
+| `code_node_disabled` | Code nodes are turned off for the account. | The user contacts Prefect support. |
+| `credential_reference_unavailable` | A Secret block in `runtime.env` is missing or can't be read, or the `runtime.env` values are too large. | Reference a Secret block from `list_secret_blocks`, or make the `runtime.env` values smaller. Publish, and run again. |
+| `invalid_configuration` | The node's configuration isn't valid. | Fix the plan, publish, and run again. |
+
+A fix to the script is a plan change, so get the user's approval before you publish it.
+
+When `get_node_logs` returns a `state` of `PENDING` with a message that the account is at its code node limit, the node hasn't failed. It starts when another code node in the account ends.
 
 ## A node that failed its checks
 

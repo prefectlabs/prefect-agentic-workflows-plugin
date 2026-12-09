@@ -13,7 +13,12 @@ from evals.dataset import build_dataset
 from evals.evaluators import Judge
 from evals.record import FlowState, Reply, Transcript
 from evals.scenario import Judgement, Outcome, ScenarioInputs
-from evals.scenarios import no_infrastructure, rejected_approval, support_triage
+from evals.scenarios import (
+    code_node_invoices,
+    no_infrastructure,
+    rejected_approval,
+    support_triage,
+)
 from evals.scenarios import release_notes_conversion as release_notes
 
 PREFIX = "eval-abc123-1-"
@@ -147,6 +152,24 @@ def test_no_infrastructure_evidence_has_the_answers_after_the_reply():
     assert judgement.evidence(outcome()) == ""
 
 
+def test_code_node_invoices_evidence_has_the_request_and_the_published_plan():
+    plan = approval_plan()
+    flow = FlowState(
+        "flow-1",
+        f"{PREFIX}{code_node_invoices.FLOW_NAME}",
+        active_plan=plan,
+        version_ids=["version-1"],
+    )
+    (judgement,) = code_node_invoices.SCENARIO.judgements
+
+    evidence = judgement.evidence(outcome(flows={code_node_invoices.FLOW_NAME: flow}))
+
+    assert "billing.internal.example" in evidence
+    assert f"named\n{PREFIX}{code_node_invoices.FLOW_NAME}." in evidence
+    assert json.dumps(plan, indent=2) in evidence
+    assert judgement.evidence(outcome()) == ""
+
+
 def test_support_triage_evidence_has_the_request_and_the_published_plan():
     plan = approval_plan()
     flow = FlowState(
@@ -186,4 +209,5 @@ def test_judges_are_added_only_with_a_judge_model():
         "failed_run_diagnosis": 1,
         "mapped_feedback_batch": 1,
         "mapped_lead_replies": 0,
+        "code_node_invoices": 1,
     }

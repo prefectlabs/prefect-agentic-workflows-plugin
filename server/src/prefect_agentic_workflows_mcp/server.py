@@ -18,7 +18,7 @@ SERVER_NAME = "prefect-agentic-workflows"
 SKILL_NAME = "agentic-workflows"
 # The plan schema version that the packaged skill and its examples are written
 # for. The skill names it, so an agent can tell when its copy is out of date.
-SKILL_SCHEMA_VERSION = "0.4"
+SKILL_SCHEMA_VERSION = "0.5"
 
 INSTRUCTIONS = f"""\
 Tools for authoring, publishing, and running Prefect Cloud execution plans.

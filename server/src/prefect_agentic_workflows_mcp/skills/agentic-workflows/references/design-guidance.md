@@ -19,14 +19,30 @@ Every port has a JSON Schema. `validate_plan` checks schema compatibility only f
   Have the agent compute exact facts with a script. Which items fall inside a range, a count, and a length limit are facts, not judgment. Tell the agent to write and run a short script for each one while it works, and to use the script's answer. A rule given only in prose, such as "leave out the commit the range starts from", tends to break again on a later run.
 
   When a later node checks an agent's result, put the same limits in that agent's objective, and have it measure its result with a script before it selects an output. Aim a little inside the check's limit. Otherwise the agent misses a limit it never saw, and the run ends on the check's failure branch.
+- **CodeNode.** Runs a Python script, with no model, for a step that needs no judgment. See [Code nodes](#code-nodes).
 - **HumanInputNode.** Put the question in `human_input.form_schema`. With several outputs, the form needs a required `decision` property whose choices are the output names. A `deadline` with `on_expiry` selects an output when nobody answers, and that output isn't a `decision` choice. When the node activates, Prefect Cloud writes a short briefing for the person from the values the upstream nodes delivered and the form, and shows it above the raw values; the upstream nodes' labels and objectives go into it, so name them for what they do. Set `human_input.briefing` to `false` on a node whose inputs must not leave the workflow's own model providers.
 - **DeploymentNode.** Runs a deployment by `deployment.id`, with `wait` set to `{"for": "child_flow_run", "until": "terminal"}`. Pass run parameters through an input named `parameters`. `get_deployment` shows the parameters and their defaults. Declare an output per end state to route on, such as `completed` or `failed`.
 
-Use a Deployment node for work that must run the same way every time. When a later node needs that work's result, not only whether it succeeded, expose the work as a tool on a remote MCP server instead.
+Use a Deployment node for work that already runs as a Prefect deployment, or that needs the deployment's own infrastructure, such as a private network. A Deployment node passes on only whether the work succeeded. When a later node needs the work's result, write the step as a code node, or expose the work as a tool on a remote MCP server.
+
+## Code nodes
+
+A code node runs a Python script with no model, in a new sandbox for each attempt. Use one for a step that needs no judgment: parsing, a transform, arithmetic, or a call to an API whose requests and responses have a known shape. A step that reads text, decides, or writes prose stays in an agent node. [overdue-invoice-reminders.plan.json](examples/overdue-invoice-reminders.plan.json) lists overdue invoices from the Stripe API in a code node, and maps an agent node over them to write each reminder.
+
+Write the script yourself unless the user gives one. It defines `main`, whose keyword arguments are the node's inputs and whose return selects its outputs. `get_schema` and the findings of `validate_plan` give the rules for `main`, its annotations, and the dependency block.
+
+- Pin each dependency to one version with `==` in the script's `# /// script` block, such as `httpx==0.28.1`. Each attempt installs the dependencies again, so a range can install a different version on a later run.
+- Pass a credential through `runtime.env` as a Secret block reference, as [Credentials](../SKILL.md#credentials) says, and read it with `os.environ`. Never print it, or a value that holds it, such as a request's headers. Prefect replaces a Secret's exact value with `***` in the logs, but not a value that the script changed, such as an encoded token.
+- Set `runtime.timeout_seconds` to a little more than the longest time the script should take. Without it, an attempt that hangs runs for 23 hours 59 minutes before it fails.
+- Set `orchestration.on_failure.retry` with `max_attempts` of 3 on a script that calls an API. Each retry runs the script again from the start, so a script that writes to an outside system checks for its own earlier writes first.
+- Raise an exception for an error the script can't handle: the node fails with `script_failed`, and its logs show the traceback. Return an output, such as `none_overdue`, for each result the design routes on.
+- Print a line for each step, such as how many records the script read. The logs show the script's stdout and stderr, and `get_node_logs` reads them when a run fails.
+
+Before you validate, try the script when you can run `uv` here. Save it as a file with an `if __name__ == "__main__":` block that calls `main` with sample inputs, and run `uv run <file>`. Prefect never runs that block. Don't ask the user for a credential to try it: when the script needs one that isn't set here, try the parts that don't, such as the parsing, and tell the user what you couldn't try. Then put the script in `script` as one JSON string.
 
 ## Mapped nodes
 
-A mapped node is an agent node that runs once for each item of a list that the run reads, such as one review for each account that an earlier node lists. Each item runs as its own agent session, with its own task run. Set `orchestration.map` on the node, in schema version 0.4. [ticket-batch-triage.plan.json](examples/ticket-batch-triage.plan.json) maps a list from a plan input, and [account-renewal-briefs.plan.json](examples/account-renewal-briefs.plan.json) runs three mapped steps for each account that an earlier node lists.
+A mapped node is an agent node or a code node that runs once for each item of a list that the run reads, such as one review for each account that an earlier node lists. Each item runs as its own agent session or script, with its own task run. Set `orchestration.map` on the node. [ticket-batch-triage.plan.json](examples/ticket-batch-triage.plan.json) maps a list from a plan input, [account-renewal-briefs.plan.json](examples/account-renewal-briefs.plan.json) runs three mapped steps for each account that an earlier node lists, and [overdue-invoice-reminders.plan.json](examples/overdue-invoice-reminders.plan.json) maps a list that a code node makes.
 
 Map a node when every item gets the same work and no item needs another item's result. When the items must be compared, ranked, or merged in one judgment, handle the list in one node, or map first and judge the gathered result in a later node. When each branch does different work, use a fixed fan-out of separate nodes.
 
@@ -34,9 +50,9 @@ Map a node when every item gets the same work and no item needs another item's r
 - `map.key` is a path into each array item, such as `$.id`. Point it at a field that is unique in every item, such as an ID. The later nodes receive the results keyed by it, and each item's task run is named for it, such as `triage_ticket[T-1042]`. Without `key`, items are keyed by their index. A node that maps another mapped node's output sets no `key`, and its items keep the earlier node's keys.
 - `map.concurrency` sets how many items run at once, from 1 to 100, and defaults to 10. Lower it when each item calls a rate-limited API. Each running item also counts toward the plan's `max_active_nodes`. A mapped node can't set `orchestration.limits`.
 - A list of more than 100 items fails the node with `too_many_mapped_items`, and no item runs. Bound the list where it's made: in the `maxItems` and `description` of a plan input, or in the objective of the node that lists the items. A list with no items completes the node, and each of its outputs is skipped.
-- `on_failure.retry` and expectations apply to each item separately.
+- `on_failure.retry`, expectations, and a code node's `runtime.timeout_seconds` apply to each item separately.
 
-Give the mapped node a `blocked` output, and tell the agent to select it when it can't handle its item. When an item fails, crashes, or times out after its retries, Prefect starts no more items, and the node fails with no outputs. The results of the items that completed reach no later node. An item that selects `blocked` completes, so the other items' results go on.
+Give the mapped node a `blocked` output, and tell the agent to select it when it can't handle its item. In a mapped code node, catch the errors you expect for one item, such as a record that no longer exists, and return `blocked`. When an item fails, crashes, or times out after its retries, Prefect starts no more items, and the node fails with no outputs. The results of the items that completed reach no later node. An item that selects `blocked` completes, so the other items' results go on.
 
 A node or plan output that reads a mapped node's output receives one object, keyed by item. Its values are the output values of the items that selected that output. For an output whose schema is `S`, give the reading input the schema `{"type": "object", "additionalProperties": S}`, and say in its objective that the input maps each item's key to that item's result. A plan output field needs a schema that accepts the object, such as `{"type": "object"}`.
 
@@ -50,7 +66,18 @@ Add a node that reads every item's result only when the work needs one result fo
 
 The object has the 1 MiB limit of one node output, and every item's value counts toward it. With 100 items, each value gets about 10 KiB. Keep each item's output to the fields later nodes use, such as an ID, a category, and a one-sentence summary. A node whose values add up to more than the limit fails with `output_size_limit_exceeded`.
 
-Every item is a separate agent session, so a run's tokens grow with the number of items. Give the mapped node only the tools and the context that one item needs.
+Every item of a mapped agent node is a separate agent session, so a run's tokens grow with the number of items. Give the mapped node only the tools and the context that one item needs.
+
+A mapped code node runs `main` once for each item, and the mapped input's parameter gets that one item. Each item's attempt runs in a new sandbox that installs the dependencies again. Set `runtime.timeout_seconds` for one item's work: an item that hangs holds one of the `concurrency` slots until it times out.
+
+```json
+"runtime": {"timeout_seconds": 120},
+"orchestration": {
+  "output_selection": "exactly_one",
+  "evaluate_when": "all_required_inputs_produced",
+  "map": {"input": "invoice", "key": "$.invoice_id", "concurrency": 5}
+}
+```
 
 ## Checking an agent's result
 
@@ -125,7 +152,7 @@ The node that declares the output also sets the retry:
 
 ## Platform limits
 
-Last verified: 2026-11-25, against the Prefect Cloud API. When an error from `validate_plan` or `publish_plan` disagrees with this list, follow the error and tell the user this file may be out of date.
+Last verified: 2026-12-09, against Prefect Cloud's plan validation and documentation. When an error from `validate_plan` or `publish_plan` disagrees with this list, follow the error and tell the user this file may be out of date.
 
 - Plans run only in Prefect Cloud. Versions are immutable.
 - Set `model` on every agent node: a model through one of the workspace's provider connections, with an optional `effort`. [Models](../SKILL.md#models) says how to pick one.
@@ -135,8 +162,9 @@ Last verified: 2026-11-25, against the Prefect Cloud API. When an error from `va
 - Tools come only from remote MCP servers over Streamable HTTP, not stdio and not `/sse` URLs. Reference a server through its MCP connection (`"type": "connection"`), as [mcp-connections.md](mcp-connections.md) shows. An inline server (`"type": "http"`) is for an account without MCP connections.
 - An inline server URL has no credentials, query string, fragment, or `;` parameters. A sensitive header or query value, such as `Authorization` or any name containing `token`, `secret`, `password`, or `apikey`, must be `{"$ref": {"block_document_id": "<id>"}}`.
 - No cycles: a loop becomes a fixed number of steps or a human checkpoint.
-- Only an agent node can be mapped, and only in schema version 0.4. A mapped node runs at most 100 items, at most 100 of them at once, and its gathered output has the 1 MiB limit of one node output. See [Mapped nodes](#mapped-nodes).
-- Node `orchestration.on_failure.retry` runs an agent node again only after its output misses an expectation. An attempt that fails for another reason isn't retried. Node `orchestration.limits` validates, but the runtime doesn't apply it, and a mapped node can't set it. Use plan-level `max_active_nodes` and `max_active_child_flow_runs`, or a mapped node's `map.concurrency`, to limit concurrency.
+- A code node's script is at most 128 KiB, and its dependencies come from PyPI. An attempt has 2 GiB of memory, which the install and the script share. One output value is at most 1 MiB, and all of them together at most 4 MiB. `runtime.timeout_seconds` is from 1 to 86,340 (23 hours 59 minutes), and defaults to 86,340. `runtime.env` has at most 100 entries, a value is at most 32,768 characters, all of them at most 256 KiB, and no name starts with `UV_` or `PREFECT_CODE_NODE_`. The script can reach the internet. A code node's outputs take no `expectations`.
+- Agent and code nodes can be mapped. A mapped node runs at most 100 items, at most 100 of them at once, and its gathered output has the 1 MiB limit of one node output. See [Mapped nodes](#mapped-nodes).
+- Node `orchestration.on_failure.retry` runs a failed agent or code node again, with `max_attempts` of at most 10. An agent node retries an output that misses an expectation and a failure that another attempt can fix, such as a timeout. A code node retries every failure except `invalid_configuration`, `credential_reference_unavailable`, and `code_node_disabled`. Node `orchestration.limits` validates, but the runtime doesn't apply it, and a mapped node can't set it. Use plan-level `max_active_nodes` and `max_active_child_flow_runs`, or a mapped node's `map.concurrency`, to limit concurrency.
 - Timer nodes and `evaluate_when` set to `manual` can't be activated. A root node can't use `any_upstream_terminal`.
 - Human-input and Deployment nodes use `output_selection` `exactly_one`. Human-input nodes can't retry.
 - A Deployment node passes on only the child run's ID and state. The user who publishes and runs the plan needs permission to run the deployment, which seeing it doesn't prove, so name this in the summary.
@@ -145,9 +173,10 @@ Last verified: 2026-11-25, against the Prefect Cloud API. When an error from `va
 
 ## Examples
 
-All use schema version 0.4. Replace all-zero placeholder IDs before publishing.
+All use schema version 0.5. Replace all-zero placeholder IDs before publishing.
 
 - [examples/customer-feedback-reply.plan.json](examples/customer-feedback-reply.plan.json): an agent drafts a reply, a person approves or rejects it with notes, and a rejection gets one revision. No MCP server, Secret block, or deployment. Start here for approvals and branches.
 - [examples/single-agent-with-mcp.plan.json](examples/single-agent-with-mcp.plan.json): one agent node uses an inline remote MCP server whose `Authorization` header references a Secret block holding `Bearer <token>`. Start here for tools, and replace the inline server with a connection reference when the workspace has MCP connections.
 - [examples/ticket-batch-triage.plan.json](examples/ticket-batch-triage.plan.json): a mapped node sorts each ticket of a plan input list, keyed by ticket ID, five at a time. A second node reads the gathered results and writes one report. Each item can select `blocked`, so one unreadable ticket doesn't fail the batch. Start here for a list whose items each get the same work, and one result for the whole list.
 - [examples/account-renewal-briefs.plan.json](examples/account-renewal-briefs.plan.json): one node lists the accounts that renew in a month. Two mapped nodes read each account's usage and open tickets side by side, each through its own MCP connection, and a third mapped node joins them by account ID into one brief for each account. Each account's path ends on its own output, with no node that reads every account. Start here for several steps for each item.
+- [examples/overdue-invoice-reminders.plan.json](examples/overdue-invoice-reminders.plan.json): a code node lists the open Stripe invoices that are past due by the number of days in a plan input, with the API key from a Secret block, and selects `none_overdue` when there are none. A mapped agent node drafts one reminder for each invoice, keyed by invoice ID. Start here for a step that calls an API or computes a value without judgment.

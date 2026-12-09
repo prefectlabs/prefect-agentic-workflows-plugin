@@ -1,0 +1,157 @@
+{
+  "kind": "ExecutionPlan",
+  "schema_version": "0.5",
+  "inputs": {
+    "min_days_overdue": {
+      "schema": {
+        "type": "integer",
+        "title": "Days overdue",
+        "description": "List the open invoices that are at least this many days past their due date.",
+        "minimum": 1
+      },
+      "required": true
+    }
+  },
+  "nodes": {
+    "list_overdue_invoices": {
+      "kind": "CodeNode",
+      "label": "List overdue invoices",
+      "script": "# /// script\n# requires-python = \">=3.12\"\n# dependencies = [\"httpx==0.28.1\"]\n# ///\nimport os\nfrom datetime import UTC, datetime, timedelta\nfrom typing import TypedDict\n\nimport httpx\n\n\nclass Invoice(TypedDict):\n    invoice_id: str\n    invoice_number: str\n    customer_name: str\n    customer_email: str\n    days_overdue: int\n    invoice_url: str\n\n\nclass NoneOverdue(TypedDict):\n    summary: str\n\n\nclass Overdue(TypedDict, total=False):\n    overdue: list[Invoice]\n    none_overdue: NoneOverdue\n\n\ndef main(min_days_overdue: int) -> Overdue:\n    now = datetime.now(UTC)\n    due_before = now - timedelta(days=min_days_overdue)\n    response = httpx.get(\n        \"https://api.stripe.com/v1/invoices\",\n        params={\n            \"status\": \"open\",\n            \"collection_method\": \"send_invoice\",\n            \"due_date[lt]\": int(due_before.timestamp()),\n            \"limit\": 50,\n        },\n        auth=(os.environ[\"STRIPE_API_KEY\"], \"\"),\n        timeout=30,\n    )\n    response.raise_for_status()\n    page = response.json()\n    invoices = page[\"data\"]\n    print(f\"Found {len(invoices)} open invoices due before {due_before:%Y-%m-%d}\")\n    if page[\"has_more\"]:\n        print(\"More invoices are overdue. This run lists the 50 created last.\")\n    if not invoices:\n        return {\n            \"none_overdue\": {\n                \"summary\": f\"No open invoice is {min_days_overdue} or more days overdue.\"\n            }\n        }\n    return {\n        \"overdue\": [\n            {\n                \"invoice_id\": invoice[\"id\"],\n                # Stripe leaves these null when it has no value.\n                \"invoice_number\": invoice[\"number\"] or \"\",\n                \"customer_name\": invoice[\"customer_name\"] or \"\",\n                \"customer_email\": invoice[\"customer_email\"] or \"\",\n                \"days_overdue\": (now - datetime.fromtimestamp(invoice[\"due_date\"], UTC)).days,\n                \"invoice_url\": invoice[\"hosted_invoice_url\"] or \"\",\n            }\n            for invoice in invoices\n        ]\n    }\n\n\nif __name__ == \"__main__\":\n    print(main(min_days_overdue=7))\n",
+      "inputs": {
+        "min_days_overdue": {"schema": {"type": "integer", "minimum": 1}}
+      },
+      "outputs": {
+        "overdue": {
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "invoice_id": {"type": "string"},
+                "invoice_number": {"type": "string"},
+                "customer_name": {"type": "string"},
+                "customer_email": {"type": "string"},
+                "days_overdue": {"type": "integer"},
+                "invoice_url": {"type": "string"}
+              },
+              "required": ["invoice_id", "invoice_number", "customer_name", "customer_email", "days_overdue", "invoice_url"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "none_overdue": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "summary": {"type": "string"}
+            },
+            "required": ["summary"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "runtime": {
+        "env": {
+          "STRIPE_API_KEY": {"$ref": {"block_document_id": "00000000-0000-0000-0000-000000000000"}}
+        },
+        "timeout_seconds": 300
+      },
+      "orchestration": {
+        "output_selection": "exactly_one",
+        "evaluate_when": "all_required_inputs_produced",
+        "on_failure": {"retry": {"max_attempts": 3, "delay_seconds": 30}}
+      }
+    },
+    "draft_reminder": {
+      "kind": "AgentNode",
+      "label": "Draft one payment reminder",
+      "objective": "Read the overdue invoice in the `invoice` input. Write a short payment reminder email to the customer, in plain text with no Markdown: greet the customer by `customer_name` when it isn't empty, name the invoice by `invoice_number`, say how many days overdue it is from `days_overdue`, and link to `invoice_url` to pay. Keep the tone friendly when the invoice is under 30 days overdue, and firm but polite after that. Don't state an amount. Select the `reminder_drafted` output with `invoice_id`, `to` set to `customer_email`, `subject`, `body`, and `summary`, one sentence that names the invoice and the tone. When `customer_email` or `invoice_url` is empty, select the `blocked` output instead, with `invoice_id`, `reason`, and `summary` set to one sentence that says what is missing.",
+      "model": {"connection_id": "00000000-0000-0000-0000-000000000000", "id": "claude-opus-5-5"},
+      "inputs": {
+        "invoice": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "invoice_id": {"type": "string"},
+              "invoice_number": {"type": "string"},
+              "customer_name": {"type": "string"},
+              "customer_email": {"type": "string"},
+              "days_overdue": {"type": "integer"},
+              "invoice_url": {"type": "string"}
+            },
+            "required": ["invoice_id", "invoice_number", "customer_name", "customer_email", "days_overdue", "invoice_url"]
+          }
+        }
+      },
+      "outputs": {
+        "reminder_drafted": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "invoice_id": {"type": "string"},
+              "to": {"type": "string"},
+              "subject": {"type": "string"},
+              "body": {"type": "string", "description": "The email body, as plain text."},
+              "summary": {"type": "string"}
+            },
+            "required": ["invoice_id", "to", "subject", "body", "summary"],
+            "additionalProperties": false
+          }
+        },
+        "blocked": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "invoice_id": {"type": "string"},
+              "reason": {"type": "string"},
+              "summary": {"type": "string"}
+            },
+            "required": ["invoice_id", "reason", "summary"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "orchestration": {
+        "output_selection": "exactly_one",
+        "evaluate_when": "all_required_inputs_produced",
+        "map": {"input": "invoice", "key": "$.invoice_id", "concurrency": 5}
+      }
+    }
+  },
+  "edges": [
+    {
+      "id": "min_days_overdue_to_list_overdue_invoices",
+      "from": {"type": "plan_input", "input": "min_days_overdue"},
+      "to": {"node": "list_overdue_invoices", "input": "min_days_overdue"}
+    },
+    {
+      "id": "overdue_to_draft_reminder",
+      "from": {"type": "node_output", "node": "list_overdue_invoices", "output": "overdue"},
+      "to": {"node": "draft_reminder", "input": "invoice"}
+    }
+  ],
+  "outputs": {
+    "reminders": {
+      "fields": {
+        "reminders": {
+          "schema": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "invoice_id": {"type": "string"},
+                "to": {"type": "string"},
+                "subject": {"type": "string"},
+                "body": {"type": "string"},
+                "summary": {"type": "string"}
+              },
+              "required": ["invoice_id", "to", "subject", "body", "summary"]
+            }
+          },
+          "source": {"type": "node_output", "node": "draft_reminder", "output": "reminder_drafted"}
+        }
+      },
+      "required": ["reminders"]
+    }
+  }
+}
