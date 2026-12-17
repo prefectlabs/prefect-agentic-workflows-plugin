@@ -1,0 +1,92 @@
+{
+  "kind": "ExecutionPlan",
+  "schema_version": "0.6",
+  "inputs": {
+    "ticket": {
+      "schema": {"type": "string", "title": "Support ticket", "minLength": 1},
+      "required": true
+    }
+  },
+  "nodes": {
+    "route": {
+      "kind": "DecisionNode",
+      "question": "Which team should handle this ticket?",
+      "inputs": {
+        "ticket": {"schema": {"type": "string"}}
+      },
+      "outputs": {
+        "billing": {"criteria": "The customer asks about a charge or invoice."},
+        "access": {"criteria": "The customer can't sign in."},
+        "other": {"criteria": "Neither team fits, or it's unclear which team should act first."}
+      },
+      "orchestration": {
+        "output_selection": "exactly_one",
+        "evaluate_when": "all_required_inputs_produced"
+      }
+    },
+    "check_urgency": {
+      "kind": "DecisionNode",
+      "question": "How urgently does this billing ticket need attention?",
+      "inputs": {
+        "ticket": {"schema": {"type": "string"}},
+        "team": {
+          "schema": {"type": "string"},
+          "expects": {"cardinality": "exactly_one", "shape": "value"}
+        }
+      },
+      "outputs": {
+        "urgent": {"criteria": "The customer reports an unauthorized charge or an imminent service cutoff."},
+        "routine": {"criteria": "The ticket concerns any other billing question."}
+      },
+      "orchestration": {
+        "output_selection": "exactly_one",
+        "evaluate_when": "all_required_inputs_produced"
+      }
+    }
+  },
+  "edges": [
+    {
+      "id": "ticket_to_route",
+      "from": {"type": "plan_input", "input": "ticket"},
+      "to": {"node": "route", "input": "ticket"}
+    },
+    {
+      "id": "ticket_to_urgency",
+      "from": {"type": "plan_input", "input": "ticket"},
+      "to": {"node": "check_urgency", "input": "ticket"}
+    },
+    {
+      "id": "billing_to_urgency",
+      "from": {"type": "node_output", "node": "route", "output": "billing"},
+      "to": {"node": "check_urgency", "input": "team"}
+    }
+  ],
+  "outputs": {
+    "routing": {
+      "fields": {
+        "team": {
+          "schema": {"type": "string"},
+          "source": {
+            "type": "one_of",
+            "one_of": [
+              {"type": "node_output", "node": "route", "output": "billing"},
+              {"type": "node_output", "node": "route", "output": "access"},
+              {"type": "node_output", "node": "route", "output": "other"}
+            ]
+          }
+        },
+        "urgency": {
+          "schema": {"type": "string"},
+          "source": {
+            "type": "one_of",
+            "one_of": [
+              {"type": "node_output", "node": "check_urgency", "output": "urgent"},
+              {"type": "node_output", "node": "check_urgency", "output": "routine"}
+            ]
+          }
+        }
+      },
+      "required": ["team"]
+    }
+  }
+}

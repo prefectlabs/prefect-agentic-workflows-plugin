@@ -628,7 +628,7 @@ SCENARIOS = {
         support_triage,
         support,
         [
-            "every output that ends a run requires a summary",
+            "ending outputs except decision answers require a summary",
             "every one_of field reads one node that selects at most one output",
             "every node with expectations sets on_failure.retry",
             "the flow 'support-triage' has a saved plan version",

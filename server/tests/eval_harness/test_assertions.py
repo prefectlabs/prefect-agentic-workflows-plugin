@@ -15,6 +15,32 @@ def test_branches_lists_the_nodes_each_output_leads_to():
     }
 
 
+def test_ending_decision_answers_need_no_summary_but_agent_outputs_still_do():
+    plan = {
+        "nodes": {
+            "route": {
+                "kind": "DecisionNode",
+                "outputs": {
+                    "billing": {"criteria": "The customer asks about a charge."},
+                    "other": {"criteria": "Any other request."},
+                },
+            },
+            "reply": {"kind": "AgentNode", "outputs": {"drafted": {}}},
+        },
+        "edges": [
+            {
+                "from": {"type": "node_output", "node": "route", "output": "billing"},
+                "to": {"node": "reply", "input": "team"},
+            }
+        ],
+    }
+
+    check = assertions.check_ending_outputs_carry_summary(plan)
+
+    assert not check.passed
+    assert check.detail == "no required summary on ['reply.drafted']"
+
+
 def test_check_no_cycle():
     assert assertions.check_no_cycle(approval_plan()).passed is True
     failed = assertions.check_no_cycle(cyclic_plan())

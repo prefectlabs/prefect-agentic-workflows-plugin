@@ -1,10 +1,11 @@
 """Integration tests that validate the skill's example plans against Cloud.
 
 The examples are in `skills/agentic-workflows/references/examples/`. Each one
-must pass `validate_plan` against the live schema, so a schema change that
-breaks an example fails this suite. The only error a test accepts is an
-unknown MCP connection whose ID is the examples' placeholder. The mocked suite
-checks that the examples exist and are linked from the skill.
+must pass `validate_plan` against the live schema. On a workspace whose newest
+schema is 0.5, validate the examples without decisions using that version.
+The only error a test accepts is an unknown MCP connection whose ID is the
+examples' placeholder. The mocked suite checks that the examples exist and
+are linked from the skill.
 """
 
 import json
@@ -58,10 +59,19 @@ async def prefect_connection_id(client: Client[Any]) -> str:
 
 @pytest.mark.parametrize("path", EXAMPLES, ids=[path.name for path in EXAMPLES])
 async def test_example_plan_passes_validate_plan(mcp_client: Client[Any], path: Path):
+    plan = json.loads(path.read_text())
+    schema = await mcp_client.call_tool("get_schema", {})
+    assert schema.structured_content is not None
+    versions = schema.structured_content["supported_schema_versions"]
+    if plan["schema_version"] == "0.6" and "0.6" not in versions:
+        assert "0.5" in versions
+        if any(node["kind"] == "DecisionNode" for node in plan["nodes"].values()):
+            pytest.skip("This example needs DecisionNode in schema version 0.6")
+        plan["schema_version"] = "0.5"
+
     # Validation rejects a model connection that the workspace doesn't have,
     # so each node's placeholder model connection becomes a real one.
     connection_id = await prefect_connection_id(mcp_client)
-    plan = json.loads(path.read_text())
     for node in plan["nodes"].values():
         model = node.get("model")
         if model is not None and model["connection_id"] == PLACEHOLDER_ID:

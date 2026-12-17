@@ -6,10 +6,11 @@
 
 Each node makes one scoped decision and selects a named output, and edges leave from named outputs, so the selected output decides what runs next. Name outputs for the outcome they mean (`approved`, `summary_ready`), and keep the names: edges, plan outputs, and run history refer to them.
 
-Every port has a JSON Schema. `validate_plan` checks schema compatibility only for plan outputs, so check yourself that each edge's target input accepts what its source output allows. Small object schemas with `required` fields work best. Leave out `layout`.
+Declare a JSON Schema for each port except decision outputs, whose names determine their values. `validate_plan` checks schema compatibility only for plan outputs, so check yourself that each edge's target input accepts what its source output allows. Small object schemas with `required` fields work best. Leave out `layout`.
 
 ## Node kinds
 
+- **DecisionNode.** Answer one question about the inputs by selecting one named output. See [Decision nodes](#decision-nodes).
 - **AgentNode.** Write the `objective` as the decision: what to read, which tools to use, and which output to select with which fields. Give it only the MCP servers it needs, and when it needs only a few of a server's tools, only those tools: see [mcp-connections.md](mcp-connections.md). Use `output_selection` `exactly_one` for a branch, and `one_or_more` or `zero_or_more` for a fan-out where several next steps run. To run the same node once for each item of a list, map it: see [Mapped nodes](#mapped-nodes).
 
   Give every agent node an output for when it can't do its job, such as `blocked` with a `reason`, and say in the objective when to select it. With only success outputs, an agent that hits a missing permission or bad input writes its error text into a success output, and the next node treats it as real data. An output with no outgoing edge is valid; selecting it ends that branch.
@@ -25,9 +26,19 @@ Every port has a JSON Schema. `validate_plan` checks schema compatibility only f
 
 Use a Deployment node for work that already runs as a Prefect deployment, or that needs the deployment's own infrastructure, such as a private network. A Deployment node passes on only whether the work succeeded. When a later node needs the work's result, write the step as a code node, or expose the work as a tool on a remote MCP server.
 
+## Decision nodes
+
+Use a `DecisionNode` when the next step depends on one judgment about the values already in the graph. Check that `get_schema` lists version `0.6` in `supported_schema_versions` before using that version. If the newest supported schema lacks `DecisionNode`, use an `AgentNode` with `output_selection` set to `exactly_one` and declare its output schemas.
+
+Write one `question` and name an output for each possible answer. Give the node 2 to 255 answers. Give each output only `criteria`, a plain-language description of when to choose it. Set `orchestration.output_selection` to `exactly_one`. Include an answer such as `other` when the inputs can be ambiguous. A refusal or invalid answer fails the node and selects no output, including `other`.
+
+In [ticket-routing.plan.json](examples/ticket-routing.plan.json), the first decision asks which team should handle a ticket. For “You charged me twice,” the `billing` output sends the string `"billing"` along every edge from that output. Prefect skips the edges from the other outputs.
+
+Only billing tickets need a second decision about urgency. Give that node two required inputs. Connect `team` to the first decision's `billing` output and `ticket` directly to the plan input. With `evaluate_when` set to `all_required_inputs_produced`, the ticket alone can't start the urgency check. The plan output requires `team` and leaves `urgency` optional because only billing tickets produce it.
+
 ## Code nodes
 
-A code node runs a Python script with no model. Use one for a step that needs no judgment: parsing, a transform, arithmetic, or a call to an API whose requests and responses have a known shape. A step that reads text, decides, or writes prose stays in an agent node. [overdue-invoice-reminders.plan.json](examples/overdue-invoice-reminders.plan.json) lists overdue invoices from the Stripe API in a code node, and maps an agent node over them to write each reminder.
+A code node runs a Python script with no model. Use one for a step that needs no judgment: parsing, a transform, arithmetic, or a call to an API whose requests and responses have a known shape. Use an agent node for work such as drafting a reply, and a decision node for a single choice based on the inputs. [overdue-invoice-reminders.plan.json](examples/overdue-invoice-reminders.plan.json) lists overdue invoices from the Stripe API in a code node, and maps an agent node over them to write each reminder.
 
 Write the script yourself unless the user gives one. It defines `main`, whose keyword arguments are the node's inputs and whose return selects its outputs. `get_schema` and the findings of `validate_plan` give the rules for `main`, its annotations, and the dependency block.
 
@@ -91,7 +102,7 @@ Route each value from the node that produced it. Every later node that needs the
 
 A plan output is the exception. Its fields take whole node outputs and can't wait on an approval, so a value that depends on a decision needs a node on that path to produce it. Keep that node copy-only, and also expose the original as a plan output so the reviewed version is on record. [customer-feedback-reply.plan.json](examples/customer-feedback-reply.plan.json) does this with `category`.
 
-List a plan output's fields in `required`. Without it, a run that stops before the source node reports the output as `available` with an empty value, which reads like success. With it, the output ends as `failed` with `required_field_missing`.
+List the fields a successful run must produce in the plan output's `required`. Without it, a run that stops before the source node reports the output as `available` with an empty value, which reads like success. With it, the output ends as `failed` with `required_field_missing`.
 
 When a plan output field's schema declares properties, set `additionalProperties` to false on each `one_of` source schema that lacks one of them. An open source can hold any value under that name, so `validate_plan` rejects it with `incompatible_output_schema`.
 
@@ -102,7 +113,7 @@ For a join after a fan-out, set `orchestration.evaluate_when` to `all_reachable_
 An output with no outgoing edge ends a run, so `blocked` outputs count too. The output a run ended on is what a person reads first when they review runs.
 
 - Name each one for what happened, such as `replied`, `reply_held`, or `pr_opened`. Name what happened (`bug_reported`), not the data it carries (`bug_report`).
-- Give each one a required `summary` string in its schema, and tell the agent to set it to one sentence that says what happened.
+- A decision answer is already a string. Leave its output schema and `summary` out. For every other ending output, require a `summary` string in its schema and have the step say what happened in one sentence.
 
 ## Text formats
 
@@ -175,8 +186,9 @@ Last verified: 2026-12-09, against Prefect Cloud's plan validation and documenta
 
 ## Examples
 
-All use schema version 0.5. Replace all-zero placeholder IDs before publishing.
+All use schema version 0.6. If the newest supported version is 0.5, use it for the examples without decisions. Replace all-zero placeholder IDs before publishing.
 
+- [examples/ticket-routing.plan.json](examples/ticket-routing.plan.json) chooses a team and checks urgency only for billing tickets. Start here for a branch that needs both the original input and the answer to a question.
 - [examples/customer-feedback-reply.plan.json](examples/customer-feedback-reply.plan.json): an agent drafts a reply, a person approves or rejects it with notes, and a rejection gets one revision. No MCP server, Secret block, or deployment. Start here for approvals and branches.
 - [examples/single-agent-with-mcp.plan.json](examples/single-agent-with-mcp.plan.json): one agent node uses an inline remote MCP server whose `Authorization` header references a Secret block holding `Bearer <token>`. Start here for tools, and replace the inline server with a connection reference when the workspace has MCP connections.
 - [examples/ticket-batch-triage.plan.json](examples/ticket-batch-triage.plan.json): a mapped node sorts each ticket of a plan input list, keyed by ticket ID, five at a time. A second node reads the gathered results and writes one report. Each item can select `blocked`, so one unreadable ticket doesn't fail the batch. Start here for a list whose items each get the same work, and one result for the whole list.
