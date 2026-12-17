@@ -171,19 +171,20 @@ def check_plan_outputs(plan: Plan, expected: set[str], *, exact: bool = False) -
 
 
 def check_ending_outputs_carry_summary(plan: Plan) -> Check:
-    """Check that each node output that ends a run requires a `summary`."""
+    """Check for a required `summary` on ending outputs except decision answers."""
     nodes = graph.nodes(plan)
     missing = [
         f"{node_id}.{output}"
         for node_id, output in sorted(ending_outputs(plan))
-        if "summary"
+        if nodes[node_id].get("kind") != "DecisionNode"
+        and "summary"
         not in (
             ((nodes[node_id].get("outputs") or {}).get(output) or {}).get("schema")
             or {}
         ).get("required", [])
     ]
     return Check(
-        "every output that ends a run requires a summary",
+        "ending outputs except decision answers require a summary",
         not missing,
         f"no required summary on {missing}" if missing else "",
     )

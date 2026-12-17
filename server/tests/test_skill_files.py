@@ -112,6 +112,35 @@ def test_example_plans_follow_the_plan_output_rules():
             assert check.passed, f"{path.name}: {check.name}: {check.detail}"
 
 
+def test_ticket_routing_example_checks_urgency_only_for_billing():
+    path = SKILL_DIR / "references" / "examples" / "ticket-routing.plan.json"
+    plan = json.loads(path.read_text())
+    nodes = graph.nodes(plan)
+
+    assert {node["kind"] for node in nodes.values()} == {"DecisionNode"}
+    assert assertions.branches(plan, "route") == {
+        "billing": {"check_urgency"},
+        "access": set(),
+        "other": set(),
+    }
+    assert {
+        edge["to"]["input"]: edge["from"]
+        for edge in graph.edges(plan)
+        if edge["to"]["node"] == "check_urgency"
+    } == {
+        "ticket": {"type": "plan_input", "input": "ticket"},
+        "team": {"type": "node_output", "node": "route", "output": "billing"},
+    }
+    urgency = nodes["check_urgency"]
+    assert urgency["inputs"]["team"]["expects"]["cardinality"] == "exactly_one"
+    assert urgency["orchestration"]["evaluate_when"] == "all_required_inputs_produced"
+    assert all(
+        set(answer) == {"criteria"}
+        for node in nodes.values()
+        for answer in node["outputs"].values()
+    )
+
+
 def test_batch_triage_example_maps_each_ticket_and_reads_the_gathered_results():
     plan = json.loads(
         (
