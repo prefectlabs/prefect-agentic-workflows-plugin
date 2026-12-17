@@ -13,19 +13,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from example_validation import EXAMPLES_DIR, PLACEHOLDER_ID, validate_example
 from fastmcp import Client
 
-EXAMPLES_DIR = (
-    Path(__file__).resolve().parents[3]
-    / "skills"
-    / "agentic-workflows"
-    / "references"
-    / "examples"
-)
 EXAMPLES = sorted(EXAMPLES_DIR.glob("*.plan.json"))
-# The examples use this ID for the model's provider connection and for each
-# MCP connection, and the skill tells the agent to replace it before publishing.
-PLACEHOLDER_ID = "00000000-0000-0000-0000-000000000000"
 
 
 def value_at(document: Any, path: list[str | int]) -> Any:
@@ -49,14 +40,6 @@ def is_placeholder_connection_error(
     )
 
 
-async def prefect_connection_id(client: Client[Any]) -> str:
-    """Return the ID of the workspace's `prefect` provider connection."""
-    result = await client.call_tool("list_provider_connections", {})
-    assert result.structured_content is not None
-    connections = result.structured_content["provider_connections"]
-    return next(each["id"] for each in connections if each["name"] == "prefect")
-
-
 @pytest.mark.parametrize("path", EXAMPLES, ids=[path.name for path in EXAMPLES])
 async def test_example_plan_passes_validate_plan(mcp_client: Client[Any], path: Path):
     plan = json.loads(path.read_text())
@@ -69,18 +52,7 @@ async def test_example_plan_passes_validate_plan(mcp_client: Client[Any], path: 
             pytest.skip("This example needs DecisionNode in schema version 0.6")
         plan["schema_version"] = "0.5"
 
-    # Validation rejects a model connection that the workspace doesn't have,
-    # so each node's placeholder model connection becomes a real one.
-    connection_id = await prefect_connection_id(mcp_client)
-    for node in plan["nodes"].values():
-        model = node.get("model")
-        if model is not None and model["connection_id"] == PLACEHOLDER_ID:
-            model["connection_id"] = connection_id
-
-    result = await mcp_client.call_tool("validate_plan", {"plan": plan})
-
-    body = result.structured_content
-    assert body is not None
+    body = await validate_example(mcp_client, plan)
     errors = [
         error
         for error in body["errors"]
