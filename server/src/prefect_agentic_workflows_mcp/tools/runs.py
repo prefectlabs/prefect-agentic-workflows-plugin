@@ -71,6 +71,7 @@ FINAL_OUTPUT_STATUSES = frozenset(
     {
         "failed",
         "skipped",
+        "not_reached",
         "unavailable",
         "crashed",
         "cancelled",
@@ -400,7 +401,8 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
         `flow_run_id`, `name`, the Prefect `state_type` and `state_name`,
         `created`, `start_time`, and the run's execution-plan `status` and
         `execution_plan_version_id`. `outputs` lists each plan output's
-        `status` and any `failure_code`. Read an output's value with
+        `status` and any `failure_code`. The status `not_reached` means that
+        the run ended without reaching the output. Read an output's value with
         `get_run_output`. `last_nodes` lists the completed nodes whose
         selected outputs went to no other node, with those outputs, which is
         usually the outcome the run ended on. When Prefect Cloud can't read a
@@ -509,6 +511,8 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
         set to `human_input`, the `form_schema` to show the user, and a
         `deadline_at`. `outputs` lists the plan outputs and their status, and
         `diagnostics` explains why a run is stuck or failed. A plan output
+        with the status `not_reached` has no value, because the run took
+        another path or ended before it reached the output. A plan output
         can carry a `summary`, a short description Prefect Cloud writes
         shortly after the output becomes available. It is null until it is
         written, and stays null when the plan output turns it off, so don't
@@ -648,7 +652,8 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
         `retry_after_seconds` when that is set, or after `get_run` shows
         progress. When `final` is true and `available` is false, the output
         will never arrive, for example because its node failed (`failed`) or
-        didn't produce it (`skipped`).
+        didn't produce it (`skipped`). A plan output with the status
+        `not_reached` is final too: the run ended without reaching it.
         """
         if activation_id is not None and node is not None:
             raise ToolError("Pass `activation_id` or `node`, not both.")

@@ -38,6 +38,11 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
         platform's current version, which can be older than the newest one in
         `supported_schema_versions`. The schema covers document shape only.
         Call `validate_plan` to check a draft against the graph rules too.
+
+        When you edit a plan on schema version 0.5 or older, don't move it to
+        0.6 unless the user agrees. Schema 0.6 changes what the plan's outputs
+        return. If the user doesn't agree, pass 0.5 or the plan's own version
+        as `version`, and write against that.
         """
         params = {"version": version} if version is not None else None
         return await api.call(

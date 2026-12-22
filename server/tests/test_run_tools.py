@@ -508,6 +508,10 @@ def problem(output_status: str, failure_code: str | None = None) -> dict[str, An
             {**problem("skipped"), "retry_after_seconds": None, "final": True},
         ),
         (
+            httpx.Response(409, json=problem("not_reached")),
+            {**problem("not_reached"), "retry_after_seconds": None, "final": True},
+        ),
+        (
             httpx.Response(409, json=problem("cancelled")),
             {**problem("cancelled"), "retry_after_seconds": None, "final": True},
         ),
@@ -523,7 +527,15 @@ def problem(output_status: str, failure_code: str | None = None) -> dict[str, An
             },
         ),
     ],
-    ids=["waiting", "pending", "failed", "skipped", "cancelled", "busy"],
+    ids=[
+        "waiting",
+        "pending",
+        "failed",
+        "skipped",
+        "not_reached",
+        "cancelled",
+        "busy",
+    ],
 )
 async def test_get_run_output_reports_an_output_it_cannot_read(
     mcp_client: Client[Any],

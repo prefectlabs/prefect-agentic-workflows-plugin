@@ -44,6 +44,19 @@ the skill that names an older version, or names none, is out of date. Tell the
 user to update it, with `npx skills update` when they installed it with the
 `skills` CLI. Until then, follow get_schema and validate_plan where they
 disagree with it.
+
+When you edit a plan on schema version 0.5 or older, don't move it to 0.6
+unless the user agrees. This applies even when get_schema returns 0.6 or the
+skill says to write against the newest version. Schema 0.6 changes what the
+plan's outputs return, so tell the user this when you ask:
+
+- An output that a run doesn't reach has the status `not_reached` and no value.
+  In older versions it fails, or returns `{{}}` when all its fields are optional.
+- A failed or cancelled run still returns the outputs it reached. In older
+  versions it returns none.
+
+If the user doesn't agree, call get_schema with version 0.5 or the plan's own
+version, and write against that.
 """
 
 
