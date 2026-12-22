@@ -145,6 +145,25 @@ async def test_oauth_uses_the_granted_workspace_and_token(
     assert all(r.url.host == "api.prefect.dev" for r in requests)
 
 
+async def test_the_authoring_client_setting_marks_grant_and_workspace_requests(
+    monkeypatch: pytest.MonkeyPatch,
+    server_url: str,
+    signing_key: RSAKeyPair,
+    cloud_api: respx.MockRouter,
+):
+    monkeypatch.setenv("PREFECT_AUTHORING_CLIENT", "workflow-builder")
+    async with connect(server_url, access_token(signing_key)) as client:
+        await client.call_tool("list_deployments", {})
+
+    marks = {
+        call.request.url.path: call.request.headers.get("X-Prefect-Authoring-Client")
+        for call in cloud_api.calls
+        if call.request.url.host != "127.0.0.1"
+    }
+    assert httpx.URL(GRANT_URL).path in marks
+    assert set(marks.values()) == {"workflow-builder"}
+
+
 async def test_get_workspace_resolves_its_grant_once(
     server_url: str, signing_key: RSAKeyPair, cloud_api: respx.MockRouter
 ):

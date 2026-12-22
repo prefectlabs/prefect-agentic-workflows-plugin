@@ -18,6 +18,7 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from pydantic import Field
 
+from prefect_agentic_workflows_mcp.authentication_error import AuthenticationError
 from prefect_agentic_workflows_mcp.parameters import (
     PlanDocument,
     PlanPath,
@@ -219,6 +220,11 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
                 f"{versions_path}/{version['id']}/activate",
                 workspace_id=workspace_id,
             )
+        except AuthenticationError as exc:
+            raise AuthenticationError(
+                f"Version {version['id']} was saved but not activated. {exc}",
+                exc.reason,
+            ) from exc
         except ToolError as exc:
             active_state = await active_state_if(
                 flow_id, version["id"], workspace_id=workspace_id
@@ -316,6 +322,8 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
                 f"/flows/{flow_id}/execution-plan/versions/{version_id}/activate",
                 workspace_id=workspace_id,
             )
+        except AuthenticationError:
+            raise
         except ToolError:
             active_state = await active_state_if(
                 flow_id, str(version_id), workspace_id=workspace_id

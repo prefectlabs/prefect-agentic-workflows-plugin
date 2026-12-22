@@ -36,6 +36,7 @@ def cloud_profile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """
     for name in ["ENABLED", "API_BASE_URL", "AUTH_BASE_URL", "PUBLIC_BASE_URL"]:
         monkeypatch.delenv(f"PREFECT_MCP_CLOUD_{name}", raising=False)
+    monkeypatch.delenv("PREFECT_AUTHORING_CLIENT", raising=False)
     monkeypatch.setenv("PREFECT_PROFILES_PATH", str(tmp_path / "profiles.toml"))
     monkeypatch.delenv("PREFECT_CLOUD_API_URL", raising=False)
     monkeypatch.delenv("PREFECT_UI_URL", raising=False)
