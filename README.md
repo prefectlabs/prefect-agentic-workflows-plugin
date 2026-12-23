@@ -382,10 +382,10 @@ your agent can ask before a tool writes.
 | `list_secret_blocks` | List Secret block names and IDs, never their values |
 | `list_deployments` | List deployment names and IDs, for Deployment nodes |
 | `get_deployment` | Read one deployment's parameters and their schema |
-| `list_provider_connections`, `list_providers` | List the workspace's model provider connections, and each provider's models with a link to add a connection, for an agent node's `model` |
+| `list_provider_connections`, `list_providers` | List the workspace's model provider connections, and each provider's models, each with its tier (`small`, `mid`, or `top`), and a link to add a connection, for an agent node's `model` |
 | `connect_model_provider` | Have you add a connection to your own provider account in Prefect Cloud, and return it |
 | `discover_mcp_server` | Report how an MCP server signs in: OAuth, a fixed credential such as an API key, or none |
-| `list_mcp_connections`, `get_mcp_connection` | List or read the workspace's MCP connections, with each one's status and setup link, never a credential |
+| `list_mcp_connections`, `get_mcp_connection` | List or read the workspace's MCP connections, with each one's status, who signed in to it, and its setup link, never a credential |
 | `create_mcp_connection` | Save an MCP server as a connection, and open its Prefect Cloud setup page, where you sign in, enter its header values, or save a service account key |
 | `check_mcp_connection` | Check a connection by listing the server's tools with its saved credentials |
 | `get_workspace` | Show the workspace the server uses, by name (such as `my-account/my-workspace`) and Prefect Cloud UI address |

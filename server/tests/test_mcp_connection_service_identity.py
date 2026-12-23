@@ -9,6 +9,7 @@ from support import error_text, request_body
 from test_mcp_connection_tools import (
     CONNECTION_PATH,
     CONNECTIONS_PATH,
+    CREATOR_ID,
     SETUP_URL,
     connection_response,
     connection_result,
@@ -16,6 +17,27 @@ from test_mcp_connection_tools import (
 
 BIGQUERY_URL = "https://bigquery.googleapis.com/mcp"
 SERVICE_ACCOUNT = "bq-agent@acme-analytics.iam.gserviceaccount.com"
+
+
+def identity_sign_in(has_key: bool) -> dict[str, Any]:
+    """The fields that say who saved the key and which account it belongs to."""
+    if not has_key:
+        return {
+            "subject": None,
+            "authorized_at": None,
+            "authorized_by": None,
+            "authorized_by_you": None,
+        }
+    return {
+        "subject": {
+            "issuer": "https://oauth2.googleapis.com/token",
+            "subject": SERVICE_ACCOUNT,
+            "display": SERVICE_ACCOUNT,
+        },
+        "authorized_at": "2026-11-06T17:00:00Z",
+        "authorized_by": {"actor_id": CREATOR_ID, "handle": "eddie-park"},
+        "authorized_by_you": True,
+    }
 
 
 def identity_oauth(has_key: bool) -> dict[str, Any]:
@@ -26,8 +48,7 @@ def identity_oauth(has_key: bool) -> dict[str, Any]:
         "issuer": None,
         "supports_dcr": None,
         "client": None,
-        "subject": {"display": SERVICE_ACCOUNT} if has_key else None,
-        "authorized_at": "2026-11-06T17:01:00Z" if has_key else None,
+        **identity_sign_in(has_key),
         "service_identity": {
             "type": "google_service_account",
             "has_key": has_key,
@@ -60,6 +81,7 @@ def identity_result(state: str, has_key: bool) -> dict[str, Any]:
             "scopes": ["https://www.googleapis.com/auth/cloud-platform"],
             "issuer": None,
             "supports_dcr": None,
+            **identity_sign_in(has_key),
             "service_identity": {
                 "type": "google_service_account",
                 "has_key": has_key,

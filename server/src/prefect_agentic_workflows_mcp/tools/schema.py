@@ -62,6 +62,11 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
         a `message`. Fix every error and validate again before publishing.
         The result can also have `warnings`, each with a `code`. A warning
         leaves the plan valid but names a part that won't work as written.
+        A warning whose `category` is `modeling` instead says how the plan
+        could be modeled better. Its `message` is written for the user, and
+        its `node_id` and `output` name the node and the output it is about.
+        `output` is null when it is about a whole node, and both are null when
+        it is about the whole plan. `publish_plan` doesn't return these.
         A plan that passes can still fail on publish. Publishing also checks
         that you can see every referenced Secret block, and it checks MCP
         server hostnames again, so a DNS change between the two calls can fail.

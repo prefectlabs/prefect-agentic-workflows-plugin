@@ -48,6 +48,26 @@ INVALID = {
         }
     ],
 }
+MODELING_FINDINGS = {
+    "valid": True,
+    "errors": [],
+    "warnings": [
+        {
+            "category": "modeling",
+            "code": "top_model_everywhere",
+            "node_id": None,
+            "output": None,
+            "message": "Every step runs on Claude Opus 5.5.",
+        },
+        {
+            "category": "modeling",
+            "code": "output_without_expectations",
+            "node_id": "summarize",
+            "output": "done",
+            "message": "Summarize ends a run at 'done' with no expectations.",
+        },
+    ],
+}
 OLDER_SCHEMA = {**schema_response("0.0"), "is_current": False}
 
 
@@ -88,6 +108,14 @@ ROWS = [
         (200, INVALID),
         INVALID,
         id="validate_plan",
+    ),
+    pytest.param(
+        "validate_plan",
+        {"plan": PLAN},
+        ("POST", "/execution-plans/validate", {}, {"plan": PLAN}),
+        (200, MODELING_FINDINGS),
+        MODELING_FINDINGS,
+        id="validate_plan-modeling-findings",
     ),
     pytest.param(
         "get_plan",
