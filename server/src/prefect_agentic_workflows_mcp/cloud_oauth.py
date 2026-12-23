@@ -18,6 +18,8 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from prefect_agentic_workflows_mcp.cloud_client import cloud_client
+
 
 class CloudOAuthSettings(BaseSettings):
     """Configure the trusted Prefect Cloud origins and the public MCP URL."""
@@ -126,10 +128,9 @@ async def resolve_authorized_workspace(
             "Reconnect to this server."
         )
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with cloud_client(token.token, timeout=5.0) as client:
             response = await client.get(
-                f"{settings.auth_origin}/auth/mcp/oauth/grant/workspaces",
-                headers={"Authorization": f"Bearer {token.token}"},
+                f"{settings.auth_origin}/auth/mcp/oauth/grant/workspaces"
             )
     except httpx.HTTPError as exc:
         raise ToolError(

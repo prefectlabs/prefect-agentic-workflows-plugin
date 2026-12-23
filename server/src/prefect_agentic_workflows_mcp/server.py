@@ -8,6 +8,9 @@ from fastmcp import FastMCP, Skill
 from fastmcp.skills.provider import SkillCatalogProvider
 
 from prefect_agentic_workflows_mcp import __version__, tools
+from prefect_agentic_workflows_mcp.authentication_error import (
+    AuthenticationErrorMiddleware,
+)
 from prefect_agentic_workflows_mcp.cloud_oauth import (
     CloudOAuthSettings,
     build_auth_provider,
@@ -69,6 +72,7 @@ def build_server() -> FastMCP[Any]:
         version=__version__,
         auth=build_auth_provider(oauth_settings),
     )
+    mcp.add_middleware(AuthenticationErrorMiddleware())
     api = WorkspaceApi(oauth_settings)
     for module_info in sorted(
         pkgutil.iter_modules(tools.__path__), key=lambda info: info.name

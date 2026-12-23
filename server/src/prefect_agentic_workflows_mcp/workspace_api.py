@@ -3,7 +3,8 @@
 Every tool uses `WorkspaceApi`. In OAuth mode, requests use the validated
 user token and a workspace in its consent grant. With OAuth disabled, paired
 HTTP credentials override the active Prefect profile. A header URL requires
-HTTPS and a host in `PREFECT_HEADER_API_HOSTS`.
+HTTPS and a host in `PREFECT_HEADER_API_HOSTS`, except in local development
+with `PREFECT_HEADER_ALLOW_LOCAL_API`.
 
 Requests require a Cloud workspace with execution plans enabled. Known access
 failures include instructions for fixing the credentials or workspace.
@@ -24,6 +25,8 @@ from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_access_token, get_http_headers
 from prefect.settings import Settings
 
+from prefect_agentic_workflows_mcp.authentication_error import AuthenticationError
+from prefect_agentic_workflows_mcp.cloud_client import cloud_client
 from prefect_agentic_workflows_mcp.cloud_oauth import (
     CloudOAuthSettings,
     resolve_authorized_workspace,
@@ -40,6 +43,9 @@ API_KEY_HEADER = "X-Prefect-Api-Key"
 # to allow another Cloud host, such as staging.
 HEADER_API_HOSTS_VARIABLE = "PREFECT_HEADER_API_HOSTS"
 DEFAULT_HEADER_API_HOSTS = frozenset({"api.prefect.cloud"})
+# For development only. `true` also accepts a header URL on a loopback host,
+# over HTTP or HTTPS, so a client can use a Cloud that runs on this machine.
+HEADER_ALLOW_LOCAL_API_VARIABLE = "PREFECT_HEADER_ALLOW_LOCAL_API"
 
 NO_API_URL_MESSAGE = (
     "No Prefect API URL is set in the active Prefect profile. Execution plans "
@@ -109,9 +115,10 @@ HEADER_UNAUTHORIZED_MESSAGE = (
 )
 HEADER_FORBIDDEN_MESSAGE = (
     "Prefect Cloud refused the request to the execution-plan API (HTTP 403). "
-    "The API key in the X-Prefect-Api-Key header may lack permission for this "
-    "workspace. Check the key's role in the workspace, or send a different key "
-    "in the header, then call this tool again."
+    "The account's access rules, such as an IP allowlist, may refuse requests "
+    "from this server. Or the API key in the X-Prefect-Api-Key header may lack "
+    "permission for this workspace. Ask an account admin to check the access "
+    "rules and the key's role, then call this tool again."
 )
 HEADER_FEATURE_NOT_ENABLED_MESSAGE = (
     "Prefect Cloud returned 404 for the execution-plan API at {api_url}. "
@@ -199,6 +206,11 @@ class Credentials:
     messages: AccessMessages
     # `<account handle>/<workspace handle>`, when the credentials carry it.
     name: str | None = None
+    from_headers: bool = False
+
+    def unauthorized_error(self) -> AuthenticationError:
+        """Return the error for a 401 from Cloud."""
+        return AuthenticationError(self.messages.unauthorized, "unauthorized")
 
 
 def is_cloud_workspace_api_url(api_url: str) -> bool:
@@ -230,9 +242,13 @@ def is_trusted_header_api_url(api_url: str) -> bool:
 
     Unlike a profile URL, a header URL comes from a client, so it must use
     HTTPS on an exact host from `header_api_hosts`. Loopback and other hosts
-    are refused, so a client can't point the server at its own network.
+    are refused, so a client can't point the server at its own network. The
+    development setting `PREFECT_HEADER_ALLOW_LOCAL_API` accepts loopback.
     """
     url = httpx.URL(api_url)
+    allow_local_api = os.environ.get(HEADER_ALLOW_LOCAL_API_VARIABLE, "")
+    if allow_local_api.strip().lower() == "true" and url.host in LOOPBACK_HOSTS:
+        return True
     return url.scheme == "https" and url.host in header_api_hosts()
 
 
@@ -262,15 +278,16 @@ async def read_workspace_name(credentials: Credentials) -> str | None:
     Cloud lists the workspaces an API key can use at `/api/me/workspaces`,
     beside the account routes. Returns None when the request fails or the
     list doesn't include the workspace, so callers fall back to the URLs.
+    Raises `AuthenticationError` when Cloud answers 401 to header credentials,
+    because no later request with them can succeed.
     """
     base_url, _, path = credentials.api_url.partition("/accounts/")
     workspace_id = path.partition("/workspaces/")[2].strip("/").lower()
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
-            response = await client.get(
-                f"{base_url}/me/workspaces",
-                headers={"Authorization": f"Bearer {credentials.api_key}"},
-            )
+        async with cloud_client(credentials.api_key, timeout=5.0) as client:
+            response = await client.get(f"{base_url}/me/workspaces")
+        if response.status_code == 401 and credentials.from_headers:
+            raise credentials.unauthorized_error()
         workspaces = response.json() if response.is_success else []
     except (httpx.HTTPError, ValueError):
         return None
@@ -435,11 +452,7 @@ class WorkspaceApi:
         api_url, api_key = credentials.api_url, credentials.api_key
         # The Prefect client retries 429/503 responses, hiding retry hints
         # that these tools return to the agent.
-        async with httpx.AsyncClient(
-            base_url=api_url,
-            headers={"Authorization": f"Bearer {api_key}"},
-            timeout=timeout,
-        ) as client:
+        async with cloud_client(api_key, base_url=api_url, timeout=timeout) as client:
             # Keep a digest of the key rather than the key itself. Requests
             # never send the fragment, so URLs that differ only there share
             # one entry.
@@ -450,23 +463,25 @@ class WorkspaceApi:
             if checked in self._verified:
                 self._verified.move_to_end(checked)
             else:
-                await self._preflight(client, api_url, credentials.messages)
+                await self._preflight(client, credentials)
                 self._verified[checked] = None
                 if len(self._verified) > VERIFIED_CACHE_SIZE:
                     self._verified.popitem(last=False)
             try:
                 response = await client.request(method, path, json=json, params=params)
-                if self.oauth_settings.enabled:
-                    if response.status_code == 401:
-                        raise ToolError(credentials.messages.unauthorized)
-                    # A 403 with a coded detail refuses one object, such as an
-                    # MCP connection, not the workspace. Its message says whom
-                    # to ask for access, so it reaches the caller.
-                    if (
-                        response.status_code == 403
-                        and coded_error_detail(response) is None
-                    ):
-                        raise ToolError(credentials.messages.forbidden)
+                if response.status_code == 401 and (
+                    self.oauth_settings.enabled or credentials.from_headers
+                ):
+                    raise credentials.unauthorized_error()
+                # A 403 with a coded detail refuses one object, such as an
+                # MCP connection, not the workspace. Its message says whom
+                # to ask for access, so it reaches the caller.
+                if (
+                    self.oauth_settings.enabled
+                    and response.status_code == 403
+                    and coded_error_detail(response) is None
+                ):
+                    raise ToolError(credentials.messages.forbidden)
                 return response
             except httpx.TimeoutException as exc:
                 raise RequestTimedOutError(
@@ -509,7 +524,8 @@ class WorkspaceApi:
 
         The name is `<account handle>/<workspace handle>`. An OAuth grant
         carries it. Otherwise it is read from Cloud's list of the key's
-        workspaces, and is None when that list can't be read.
+        workspaces, and is None when that list can't be read. Raises
+        `AuthenticationError` when Cloud answers 401 to header credentials.
         """
         credentials = await self._read_credentials(workspace_id)
         name = credentials.name
@@ -576,6 +592,7 @@ class WorkspaceApi:
             api_key=api_key,
             ui_url=header_ui_url(api_url),
             messages=HEADER_MESSAGES,
+            from_headers=True,
         )
 
     def _read_profile(self) -> Credentials:
@@ -600,8 +617,9 @@ class WorkspaceApi:
         )
 
     async def _preflight(
-        self, client: httpx.AsyncClient, api_url: str, messages: AccessMessages
+        self, client: httpx.AsyncClient, credentials: Credentials
     ) -> None:
+        api_url, messages = credentials.api_url, credentials.messages
         # Cloud answers 404 on every execution-plan route when the account
         # does not have agentic workflows turned on. Reading the
         # current schema is the cheapest request on those routes.
@@ -615,9 +633,12 @@ class WorkspaceApi:
         if response.status_code == 404:
             raise ToolError(messages.feature_not_enabled.format(api_url=api_url))
         if response.status_code == 401:
-            raise ToolError(messages.unauthorized)
+            raise credentials.unauthorized_error()
         if response.status_code == 403:
-            raise ToolError(messages.forbidden)
+            # Cloud refuses the whole workspace here, as an IP allowlist or a
+            # VPC endpoint binding does. A 403 on a later request can refuse
+            # only that request, so it isn't an authentication error.
+            raise AuthenticationError(messages.forbidden, "access_rule_refusal")
         if response.is_error:
             raise ToolError(
                 PREFLIGHT_FAILED_MESSAGE.format(

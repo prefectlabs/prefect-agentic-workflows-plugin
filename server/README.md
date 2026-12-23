@@ -60,6 +60,54 @@ claude mcp add-json prefect-agentic-workflows '{
 }'
 ```
 
+### Use a local Prefect Cloud in development
+
+To develop against a Prefect Cloud that runs on your machine, set
+`PREFECT_HEADER_ALLOW_LOCAL_API=true`. The server then also accepts a header
+URL on `localhost`, `127.0.0.1`, or `::1`, over HTTP or HTTPS, such as
+`http://localhost:4200/api/accounts/<account_id>/workspaces/<workspace_id>`.
+It is off by default. Never set it on a hosted server, because it lets any
+client make the server send requests to its own machine.
+
+### Authentication errors
+
+When Prefect Cloud refuses the credentials in these headers, the failed tool
+result has `io.prefect/authentication-error` in its `_meta`, beside the error
+text. A client can check it without parsing the text:
+
+```json
+{
+  "isError": true,
+  "content": [{"type": "text", "text": "Prefect Cloud rejected the API key..."}],
+  "_meta": {
+    "io.prefect/authentication-error": {"reason": "unauthorized"}
+  }
+}
+```
+
+| `reason` | Prefect Cloud's answer | Meaning |
+| --- | --- | --- |
+| `unauthorized` | HTTP 401 | The key or token is invalid or expired. |
+| `access_rule_refusal` | HTTP 403 | Prefect Cloud refused the whole workspace, as an IP allowlist or a VPC endpoint binding does. |
+
+Before it first uses a set of credentials, the server checks that execution
+plans are available. Only a 403 from that check is an `access_rule_refusal`.
+Any later 403, such as a missing scope, is an ordinary tool error without this
+field.
+
+## Mark requests for audit events
+
+Set `PREFECT_AUTHORING_CLIENT` to add a fixed `X-Prefect-Authoring-Client`
+header to every request that a tool sends to Prefect Cloud:
+
+```sh
+PREFECT_AUTHORING_CLIENT=workflow-builder
+```
+
+Without the setting, the server doesn't send the header. It never forwards one
+that a client sent. In OAuth mode, the request for Prefect's public signing
+keys doesn't have the header.
+
 ## Prefect Cloud OAuth
 
 For a shared hosted server, OAuth lets each user authorize access to their own
