@@ -72,6 +72,8 @@ def connection_response(
             },
             "subject": None,
             "authorized_at": None,
+            "authorized_by": None,
+            "authorized_by_you": None,
         },
         "headers": [
             {
@@ -112,6 +114,10 @@ def connection_result(state: str = "authorization_needed", **overrides: Any):
             "scopes": ["read"],
             "issuer": "https://mcp.linear.app",
             "supports_dcr": True,
+            "subject": None,
+            "authorized_at": None,
+            "authorized_by": None,
+            "authorized_by_you": None,
             "service_identity": None,
         },
         "last_check": None,
@@ -171,6 +177,43 @@ async def test_list_mcp_connections_returns_connections_without_client_details(
     result = await mcp_client.call_tool("list_mcp_connections", {})
 
     assert result.structured_content == {"mcp_connections": [connection_result()]}
+
+
+@pytest.mark.parametrize(
+    ("handle", "by_you"),
+    [("eddie-park", True), ("eddie-park", False), (None, False)],
+    ids=["you", "someone else", "no handle recorded"],
+)
+async def test_a_connection_says_who_signed_in_and_to_which_account(
+    mcp_client: Client[Any],
+    cloud_api: respx.MockRouter,
+    handle: str | None,
+    by_you: bool,
+):
+    signed_in = {
+        "subject": {
+            "issuer": "https://mcp.linear.app",
+            "subject": "user-123",
+            "display": "eddie@example.com",
+        },
+        "authorized_at": "2026-12-22T12:00:00Z",
+        "authorized_by": {"actor_id": CREATOR_ID, "handle": handle},
+        "authorized_by_you": by_you,
+    }
+    response = connection_response("authorized")
+    response["oauth"] |= signed_in
+    expected = connection_result("authorized")
+    expected["oauth"] |= signed_in
+    cloud_api.get(CONNECTIONS_PATH).respond(200, json=[response])
+    cloud_api.get(CONNECTION_PATH).respond(200, json=response)
+
+    listed = await mcp_client.call_tool("list_mcp_connections", {})
+    read = await mcp_client.call_tool(
+        "get_mcp_connection", {"connection_id": CONNECTION_ID}
+    )
+
+    assert listed.structured_content == {"mcp_connections": [expected]}
+    assert read.structured_content == expected
 
 
 async def test_get_mcp_connection_returns_when_the_token_expires(

@@ -22,6 +22,7 @@ PROVIDERS_PATH = "/agentic/providers"
 
 class Model(BaseModel):
     id: str
+    tier: str | None = None
 
 
 class ConnectionProvider(BaseModel):
@@ -123,6 +124,16 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
         models listed under `prefect`. `add_url` is the Prefect Cloud page
         where the user adds a connection for that provider; `prefect` has none,
         because every workspace already has its connection.
+
+        Each model's `tier` compares its capability and price with the other
+        models in the list:
+
+        - `small`: the least expensive models, for simple steps such as
+          fetching, extracting, or formatting data.
+        - `mid`: models between `small` and `top`.
+        - `top`: the most capable and most expensive models.
+
+        `tier` is null when Prefect Cloud gives the model none.
         """
         catalog = TypeAdapter(list[CatalogProvider]).validate_python(
             await api.call("GET", PROVIDERS_PATH, workspace_id=workspace_id)
