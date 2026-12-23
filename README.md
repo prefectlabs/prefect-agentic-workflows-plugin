@@ -110,8 +110,9 @@ your workspace. It ends with a link to the workflow in Prefect Cloud.
 
 ### 5. Run the workflow
 
-1. Open the link the agent gave you. You can also find the workflow under
-   **Flows** in Prefect Cloud, by the name `customer-feedback-reply`.
+1. Open the link the agent gave you. You can also find the workflow in the
+   list of agentic workflows in Prefect Cloud, by the name
+   `customer-feedback-reply`.
 2. Click **Run**.
 3. In **Customer feedback**, paste one piece of feedback, for example: "I
    ordered a blue sweater two weeks ago and it still hasn't arrived. I emailed
@@ -319,7 +320,7 @@ All three ways continue with the same steps:
    plan passes.
 4. It publishes the plan to a flow, which it creates if needed.
 5. It offers a test run. You answer any human-input form yourself.
-6. It reports the flow and run links, the results, and any platform limits
+6. It reports the workflow and run links, the results, and any platform limits
    that still affect the workflow.
 
 The agent asks for your approval at four points: the design summary, before

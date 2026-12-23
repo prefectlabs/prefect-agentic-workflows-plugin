@@ -40,6 +40,28 @@ async def test_get_workspace_returns_the_name_and_addresses(
     ]
 
 
+async def test_get_workspace_describes_the_paths_of_agentic_workflow_pages(
+    mcp_client: Client[Any],
+):
+    # A model builds every Prefect Cloud link from this description.
+    [get_workspace] = [
+        tool for tool in await mcp_client.list_tools() if tool.name == "get_workspace"
+    ]
+    description = " ".join((get_workspace.description or "").split())
+
+    assert "List of workflows: `/agentic-workflows`" in description
+    assert "One workflow: `/agentic-workflows/<flow_id>`" in description
+    assert "One run: `/agentic-workflows/<flow_id>/runs/<flow_run_id>`" in description
+    assert (
+        "Only for a flow with no execution plan, use `/flows/flow/<flow_id>`"
+        in description
+    )
+    assert (
+        "when you have only the run's ID, use `/runs/flow-run/<flow_run_id>`"
+        in description
+    )
+
+
 async def test_get_workspace_picks_its_workspace_from_the_list(
     mcp_client: Client[Any], cloud_api: respx.MockRouter
 ):
