@@ -486,7 +486,8 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
             str | None,
             Field(
                 description=(
-                    "The MCP server's `https://` URL. Not with `catalog_entry_id`."
+                    "The MCP server's `https://` URL. Call `discover_mcp_server` "
+                    "with it first. Not with `catalog_entry_id`."
                 )
             ),
         ] = None,
@@ -512,18 +513,17 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
     ) -> McpConnectionSetup | InputRequiredResult:
         """Save an MCP server as a connection, and have the user finish its setup.
 
-        Send `catalog_entry_id` or `url`, not both. A catalog entry sets the
-        server's address and how the connection signs in, so leave out
-        `oauth`, `headers`, and `service_identity`.
+        Call `discover_mcp_server` first and choose `oauth`, `headers`, or
+        `service_identity` from its answer and from the user. None of them
+        holds a secret: the user signs in, enters each header value, or pastes
+        the service account's key file, on the connection's setup page in
+        Prefect Cloud, outside this conversation. Never ask the user for a
+        token, key, key file, or password. When you don't know the account to
+        name the connection after, ask.
 
-        With a `url`, call `discover_mcp_server` first and choose `oauth`,
-        `headers`, or `service_identity` from its answer and from the user.
-
-        No argument holds a secret: the user signs in, enters each header
-        value, or pastes the service account's key file, on the connection's
-        setup page in Prefect Cloud, outside this conversation. Never ask the
-        user for a token, key, key file, or password. When you don't know the
-        account to name the connection after, ask.
+        Only a `catalog_entry_id` needs no `discover_mcp_server` call. The
+        entry sets the server's address and how the connection signs in, so
+        leave out `url`, `oauth`, `headers`, and `service_identity`.
 
         Choose `service_identity` when the user names a service account or
         asks for a machine identity, or when the server is a Google Cloud API
