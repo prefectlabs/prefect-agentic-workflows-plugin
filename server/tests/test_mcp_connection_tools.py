@@ -58,6 +58,7 @@ def connection_response(
         "id": CONNECTION_ID,
         "name": "Linear (eddie)",
         "url": LINEAR_URL,
+        "catalog_entry_id": None,
         "auth_method": "oauth",
         "oauth": {
             "bearer_token_source": "access_token",
@@ -106,6 +107,7 @@ def connection_result(state: str = "authorization_needed", **overrides: Any):
         "id": CONNECTION_ID,
         "name": "Linear (eddie)",
         "url": LINEAR_URL,
+        "catalog_entry_id": None,
         "auth_method": "oauth",
         "status": {"state": state, "reason": None, "access_expires_at": None},
         "headers": [{"name": "X-Tenant", "value_prefix": "", "has_value": False}],
@@ -547,6 +549,7 @@ async def test_check_mcp_connection_sends_the_user_to_unfinished_setup(
 
 
 TOOL_CALLS: list[tuple[str, dict[str, Any], str, str]] = [
+    ("list_mcp_catalog", {}, "GET", "/agentic/mcp-catalog"),
     (
         "discover_mcp_server",
         {"url": LINEAR_URL},

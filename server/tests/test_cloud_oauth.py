@@ -395,6 +395,7 @@ TOOL_ARGUMENTS: dict[str, dict[str, Any]] = {
     "list_providers": {},
     "list_provider_connections": {},
     "connect_model_provider": {"provider": "anthropic"},
+    "list_mcp_catalog": {},
     "discover_mcp_server": {"url": "https://mcp.linear.app/mcp"},
     "list_mcp_connections": {},
     "get_mcp_connection": {"connection_id": FLOW_ID},

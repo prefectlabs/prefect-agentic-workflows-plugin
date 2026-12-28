@@ -29,6 +29,7 @@ from prefect_agentic_workflows_mcp.workspace_api import (
     response_detail,
 )
 
+MCP_CATALOG_PATH = "/agentic/mcp-catalog"
 MCP_CONNECTIONS_PATH = "/agentic/mcp-connections"
 SETUP_INPUT_KEY = "set_up_connection"
 
@@ -119,6 +120,26 @@ class McpHeaderSpec(BaseModel):
     )
 
 
+class McpCatalogEntry(BaseModel):
+    """A system Prefect has vetted, with every field Cloud's catalog route returns."""
+
+    # Passes on a field that a later Cloud release adds to the catalog.
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    description: str
+    url: str
+    sign_in: str
+    scopes: list[str]
+    admin_setup: str | None
+    icon: str
+
+
+class McpCatalog(BaseModel):
+    catalog_entries: list[McpCatalogEntry]
+
+
 class DiscoveredOAuth(BaseModel):
     issuer: str
     supports_dcr: bool
@@ -201,6 +222,7 @@ class McpConnection(BaseModel):
     id: UUID
     name: str
     url: str
+    catalog_entry_id: str | None = None
     auth_method: str
     status: McpConnectionStatus
     headers: list[McpConnectionHeader]
@@ -228,6 +250,24 @@ class SetupRequest(BaseModel):
     connection_id: UUID
 
 
+def require_one_server(
+    name: str | None, catalog_entry_id: str | None, url: str | None
+) -> None:
+    """Refuse a create call that doesn't name one server, before any request is sent."""
+    if catalog_entry_id is not None and url is not None:
+        raise ToolError(
+            "Send `catalog_entry_id` or `url`, not both. A catalog entry sets "
+            "the server's address."
+        )
+    if catalog_entry_id is None and url is None:
+        raise ToolError(
+            "Send `catalog_entry_id` with an entry's `id` from "
+            "`list_mcp_catalog`, or `url` for a server that isn't in the catalog."
+        )
+    if url is not None and name is None:
+        raise ToolError("A connection created from a `url` needs a `name`.")
+
+
 def reject_credentials_beside_identity(
     oauth: McpOAuthSettings | None, headers: list[McpHeaderSpec] | None
 ) -> None:
@@ -249,15 +289,12 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
 
     async def call(
         method: HttpMethod,
-        path: str = "",
+        path: str,
         *,
         json: Any = None,
         workspace_id: WorkspaceId = None,
     ) -> Any:
-        full_path = f"{MCP_CONNECTIONS_PATH}{path}"
-        response = await api.request(
-            method, full_path, json=json, workspace_id=workspace_id
-        )
+        response = await api.request(method, path, json=json, workspace_id=workspace_id)
         if (
             response.status_code == 404
             and response_detail(response) == FEATURE_OFF_DETAIL
@@ -266,13 +303,45 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
         detail = coded_error_detail(response)
         if detail is not None and detail["code"] == "mcp_connection_unavailable":
             raise ToolError(SETUP_NOT_FINISHED_MESSAGE.format(state=detail["state"]))
-        return read_json(response, method, full_path)
+        return read_json(response, method, path)
 
     async def read_connection(
         connection_id: UUID, workspace_id: WorkspaceId = None
     ) -> McpConnection:
         return McpConnection.model_validate(
-            await call("GET", f"/{connection_id}", workspace_id=workspace_id)
+            await call(
+                "GET",
+                f"{MCP_CONNECTIONS_PATH}/{connection_id}",
+                workspace_id=workspace_id,
+            )
+        )
+
+    @tool(mcp, read_only=True)
+    async def list_mcp_catalog(workspace_id: WorkspaceId = None) -> McpCatalog:
+        """List the systems Prefect has vetted that a connection can be created from.
+
+        Pass an entry's `id` to `create_mcp_connection` as `catalog_entry_id`
+        to connect the system without choosing a server address. A connection
+        in `list_mcp_connections` with that `catalog_entry_id` was created
+        from the entry.
+
+        `sign_in` says which OAuth client a connection to the system uses:
+
+        - `prefect_client`: Prefect's own OAuth app for the system.
+        - `dcr`: a client the server registers when the user signs in.
+        - `admin_client`: a client a workspace admin registers by following
+          `admin_setup`. `create_mcp_connection` takes no client, so create
+          the connection from the entry's `url` with `oauth`, using the
+          entry's `scopes`. The user saves the client on the setup page.
+
+        `scopes` are the OAuth scopes Prefect Cloud requests. When the list is
+        empty, it requests the scopes the server advertises. `icon` names the
+        system's logo in Prefect Cloud.
+        """
+        return McpCatalog(
+            catalog_entries=await call(
+                "GET", MCP_CATALOG_PATH, workspace_id=workspace_id
+            )
         )
 
     @tool(mcp, read_only=True)
@@ -304,7 +373,10 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
         """
         return DiscoveredMcpServer.model_validate(
             await call(
-                "POST", "/discover", json={"url": url}, workspace_id=workspace_id
+                "POST",
+                f"{MCP_CONNECTIONS_PATH}/discover",
+                json={"url": url},
+                workspace_id=workspace_id,
             )
         )
 
@@ -334,11 +406,12 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
         - `authorization_needed` or `reauthorization_required`: runs fail
           until the user finishes setup or signs in again at `setup_url`.
 
-        `status.access_expires_at` is when the token that the connection
-        sends expires. It is null when the connection has no token or the
-        provider didn't say when the token expires.
+        `status.access_expires_at` is when the connection's token expires. It
+        is null when there is no token or the provider didn't say.
 
         `created_by_actor_id` is the actor who created the connection.
+        `catalog_entry_id` is the `list_mcp_catalog` entry it was created
+        from, or null for one created from a `url`.
 
         `oauth` says whose credential the connection uses, and is null when
         `auth_method` is `headers` or `none`. These fields are null until
@@ -353,10 +426,10 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
         - `subject`: the provider account the connection acts as, named by
           `subject.display`. Null when the provider didn't identify it.
 
-        `last_check.tools` is always null here. Read a connection's tools
-        with `get_mcp_connection`.
+        `last_check.tools` is always null here. `get_mcp_connection`
+        returns it.
         """
-        connections = await call("GET", workspace_id=workspace_id)
+        connections = await call("GET", MCP_CONNECTIONS_PATH, workspace_id=workspace_id)
         for connection in connections:
             # A workspace's connections can list hundreds of tools between them.
             if connection["last_check"] is not None:
@@ -389,17 +462,35 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
 
     @tool(mcp, read_only=False)
     async def create_mcp_connection(
+        ctx: Context,
         name: Annotated[
-            str,
+            str | None,
             Field(
                 description=(
                     'The provider and the account, such as "GitHub (eddie-park)". '
-                    "Names are unique in the workspace."
+                    "Names are unique in the workspace. Required with `url`. With "
+                    "`catalog_entry_id`, the default is the entry's name."
                 )
             ),
-        ],
-        url: Annotated[str, Field(description="The MCP server's `https://` URL.")],
-        ctx: Context,
+        ] = None,
+        catalog_entry_id: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "The `id` of an entry in `list_mcp_catalog`, such as "
+                    "`notion`. Not with `url`."
+                )
+            ),
+        ] = None,
+        url: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "The MCP server's `https://` URL. Call `discover_mcp_server` "
+                    "with it first. Not with `catalog_entry_id`."
+                )
+            ),
+        ] = None,
         oauth: Annotated[
             McpOAuthSettings | None,
             Field(description="Set it to sign in with OAuth, even as `{}`."),
@@ -430,6 +521,10 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
         token, key, key file, or password. When you don't know the account to
         name the connection after, ask.
 
+        Only a `catalog_entry_id` needs no `discover_mcp_server` call. The
+        entry sets the server's address and how the connection signs in, so
+        leave out `url`, `oauth`, `headers`, and `service_identity`.
+
         Choose `service_identity` when the user names a service account or
         asks for a machine identity, or when the server is a Google Cloud API
         on `googleapis.com` and the user doesn't ask to sign in themselves.
@@ -450,14 +545,19 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
         roles have.
         """
         if ctx.request_state is None:
+            require_one_server(name, catalog_entry_id, url)
             if service_identity is not None:
                 reject_credentials_beside_identity(oauth, headers)
             body: dict[str, Any] = {
-                "name": name,
-                "url": url,
                 "oauth": oauth.model_dump() if oauth is not None else None,
                 "headers": [header.model_dump() for header in headers or []],
             }
+            if name is not None:
+                body["name"] = name
+            if catalog_entry_id is not None:
+                body["catalog_entry_id"] = catalog_entry_id
+            else:
+                body["url"] = url
             if service_identity is not None:
                 # Sent only when set: a Cloud deploy that predates service
                 # identities rejects the field.
@@ -465,7 +565,9 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
                     exclude_none=True
                 )
             connection = McpConnection.model_validate(
-                await call("POST", json=body, workspace_id=workspace_id)
+                await call(
+                    "POST", MCP_CONNECTIONS_PATH, json=body, workspace_id=workspace_id
+                )
             )
             if connection.status.state != "authorization_needed":
                 return McpConnectionSetup(setup="not_needed", connection=connection)
@@ -517,5 +619,9 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
           as an MCP server. Tell the user, and check again later.
         """
         return McpConnection.model_validate(
-            await call("POST", f"/{connection_id}/check", workspace_id=workspace_id)
+            await call(
+                "POST",
+                f"{MCP_CONNECTIONS_PATH}/{connection_id}/check",
+                workspace_id=workspace_id,
+            )
         )
