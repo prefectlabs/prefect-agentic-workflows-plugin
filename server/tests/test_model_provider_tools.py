@@ -69,8 +69,17 @@ async def test_list_providers_returns_each_providers_models_and_add_link(
     cloud_api.get("/agentic/providers").respond(
         200,
         json=[
-            {"type": "anthropic", "models": [{"id": "claude-opus-5-5"}]},
-            {"type": "prefect", "models": [{"id": "claude-haiku-5-5"}]},
+            {
+                "type": "anthropic",
+                "models": [
+                    {"id": "claude-opus-5-5", "tier": "top"},
+                    {"id": "claude-sonnet-5-5", "tier": "mid"},
+                ],
+            },
+            {
+                "type": "prefect",
+                "models": [{"id": "claude-haiku-5-5", "tier": "small"}],
+            },
         ],
     )
 
@@ -80,16 +89,34 @@ async def test_list_providers_returns_each_providers_models_and_add_link(
         "providers": [
             {
                 "type": "anthropic",
-                "models": [{"id": "claude-opus-5-5"}],
+                "models": [
+                    {"id": "claude-opus-5-5", "tier": "top"},
+                    {"id": "claude-sonnet-5-5", "tier": "mid"},
+                ],
                 "add_url": f"{APP_URL}/agentic-model-providers?add=anthropic",
             },
             {
                 "type": "prefect",
-                "models": [{"id": "claude-haiku-5-5"}],
+                "models": [{"id": "claude-haiku-5-5", "tier": "small"}],
                 "add_url": None,
             },
         ]
     }
+
+
+async def test_list_providers_returns_a_null_tier_for_a_model_without_one(
+    mcp_client: Client[Any], cloud_api: respx.MockRouter
+):
+    cloud_api.get("/agentic/providers").respond(
+        200, json=[{"type": "prefect", "models": [{"id": "claude-haiku-5-5"}]}]
+    )
+
+    result = await mcp_client.call_tool("list_providers", {})
+
+    assert result.structured_content is not None
+    assert result.structured_content["providers"][0]["models"] == [
+        {"id": "claude-haiku-5-5", "tier": None}
+    ]
 
 
 def user_adds_anthropic_connection(cloud_api: respx.MockRouter) -> None:

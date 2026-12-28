@@ -150,11 +150,30 @@ class McpServiceIdentity(BaseModel):
     project_id: str | None
 
 
+class McpConnectionSubject(BaseModel):
+    """The provider account whose access a connection uses."""
+
+    issuer: str | None = None
+    subject: str | None = None
+    display: str | None = None
+
+
+class McpConnectionAuthorizer(BaseModel):
+    """The actor who signed in, or who saved the service identity's key."""
+
+    actor_id: str
+    handle: str | None
+
+
 class McpConnectionOAuth(BaseModel):
     bearer_token_source: str
     scopes: list[str]
     issuer: str | None
     supports_dcr: bool | None
+    subject: McpConnectionSubject | None
+    authorized_at: str | None
+    authorized_by: McpConnectionAuthorizer | None = None
+    authorized_by_you: bool | None = None
     service_identity: McpServiceIdentity | None = None
 
 
@@ -321,6 +340,19 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
 
         `created_by_actor_id` is the actor who created the connection.
 
+        `oauth` says whose credential the connection uses, and is null when
+        `auth_method` is `headers` or `none`. These fields are null until
+        someone signs in or saves a service identity's key:
+
+        - `authorized_by`: the Prefect Cloud user or service account that did
+          so. Its `handle` is null when Prefect Cloud didn't record one.
+        - `authorized_by_you`: true when that is the user or service account
+          these tools run as.
+        - `authorized_at`: when they did so. Null until a saved key gets its
+          first token.
+        - `subject`: the provider account the connection acts as, named by
+          `subject.display`. Null when the provider didn't identify it.
+
         `last_check.tools` is always null here. Read a connection's tools
         with `get_mcp_connection`.
         """
@@ -342,9 +374,9 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
         """Read one MCP connection, with its status, setup link, and tools.
 
         `list_mcp_connections` describes each `auth_method` and
-        `status.state`. When the user has to act, send them `setup_url`; the
-        page asks them to sign in to Prefect Cloud, and the link grants
-        nothing by itself.
+        `status.state`, and the `oauth` fields that say who signed in. When
+        the user has to act, send them `setup_url`; the page asks them to sign
+        in to Prefect Cloud, and the link grants nothing by itself.
 
         `last_check.tools` lists the tools the server had at the last check,
         each with its `name`, `description`, and the server's `read_only` and
