@@ -16,6 +16,8 @@ from support import (
     API_KEY,
     FLOW_ID,
     FLOW_RUN_ID,
+    GROUP_ID,
+    GROUP_PATH,
     OLDER_VERSION_ID,
     PLAN,
     PLAN_PATH,
@@ -328,6 +330,38 @@ ROWS = [
         {"submitted": True, "flow_run_id": FLOW_RUN_ID, "activation_id": ACTIVATION_ID},
         id="submit_human_input",
     ),
+    pytest.param(
+        "add_flows_to_group",
+        {"group_id": GROUP_ID, "flow_ids": [FLOW_ID]},
+        ("POST", f"{GROUP_PATH}/flows", {}, {"flow_ids": [FLOW_ID]}),
+        (204, None),
+        {"added": True, "group_id": GROUP_ID, "flow_ids": [FLOW_ID]},
+        id="add_flows_to_group",
+    ),
+    pytest.param(
+        "remove_flows_from_group",
+        {"group_id": GROUP_ID, "flow_ids": [FLOW_ID]},
+        ("POST", f"{GROUP_PATH}/flows/remove", {}, {"flow_ids": [FLOW_ID]}),
+        (204, None),
+        {"removed": True, "group_id": GROUP_ID, "flow_ids": [FLOW_ID]},
+        id="remove_flows_from_group",
+    ),
+    pytest.param(
+        "rename_flow_group",
+        {"group_id": GROUP_ID, "name": "Billing"},
+        ("PATCH", GROUP_PATH, {}, {"name": "Billing"}),
+        (204, None),
+        {"renamed": True, "group_id": GROUP_ID, "name": "Billing"},
+        id="rename_flow_group",
+    ),
+    pytest.param(
+        "delete_flow_group",
+        {"group_id": GROUP_ID},
+        ("DELETE", GROUP_PATH, {}, None),
+        (204, None),
+        {"deleted": True, "group_id": GROUP_ID},
+        id="delete_flow_group",
+    ),
 ]
 
 
@@ -430,6 +464,17 @@ async def test_tool_sends_its_request_and_returns_the_result(
             None,
         ),
         ("get_flow_cost", {"flow_id": FLOW_ID, "version_id": "x"}, None),
+        ("list_flows", {"offset": -1}, None),
+        ("create_flow_group", {"name": "Finance", "flow_ids": []}, None),
+        ("create_flow_group", {"name": "", "flow_ids": [FLOW_ID]}, None),
+        ("create_flow_group", {"name": "x" * 101, "flow_ids": [FLOW_ID]}, None),
+        ("add_flows_to_group", {"group_id": GROUP_ID, "flow_ids": []}, None),
+        (
+            "add_flows_to_group",
+            {"group_id": GROUP_ID, "flow_ids": [FLOW_ID] * 201},
+            None,
+        ),
+        ("remove_flows_from_group", {"group_id": GROUP_ID, "flow_ids": ["x"]}, None),
     ],
 )
 async def test_invalid_arguments_are_rejected_before_any_request(

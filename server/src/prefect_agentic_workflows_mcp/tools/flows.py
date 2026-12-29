@@ -1,14 +1,16 @@
-"""Tools that find or create the flow an execution plan belongs to."""
+"""Tools that find, list, or create the flows that execution plans belong to."""
 
 from typing import Annotated, Any
 from urllib.parse import quote
+from uuid import UUID
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from prefect_agentic_workflows_mcp.parameters import WorkspaceId
 from prefect_agentic_workflows_mcp.tools import tool
+from prefect_agentic_workflows_mcp.tools.flow_groups import read_flow_groups
 from prefect_agentic_workflows_mcp.workspace_api import WorkspaceApi, read_json
 
 FlowName = Annotated[
@@ -20,6 +22,9 @@ FlowName = Annotated[
 ]
 # Names that a URL path would read as "this directory" or "the parent".
 DOT_SEGMENTS = frozenset({".", ".."})
+# `list_flows` returns at most this many flows in one call, so a workspace with
+# hundreds of them doesn't overflow the agent's context.
+LIST_LIMIT = 100
 FlowTags = Annotated[
     list[str] | None,
     Field(
@@ -29,6 +34,23 @@ FlowTags = Annotated[
         ),
     ),
 ]
+
+
+class FlowGroupReference(BaseModel):
+    id: str
+    name: str
+
+
+class FlowSummary(BaseModel):
+    id: str
+    name: str
+    archived: bool
+    group: FlowGroupReference | None
+
+
+class FlowList(BaseModel):
+    flows: list[FlowSummary]
+    has_more: bool
 
 
 def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
@@ -56,6 +78,84 @@ def register(mcp: FastMCP[Any], api: WorkspaceApi) -> None:
         """
         flow = await find_flow(name, workspace_id=workspace_id)
         return {"found": flow is not None, "flow": flow}
+
+    @tool(mcp, read_only=True)
+    async def list_flows(
+        name: Annotated[
+            str | None,
+            Field(description="Part of a flow name to find. The match ignores case."),
+        ] = None,
+        group_id: Annotated[
+            UUID | None,
+            Field(
+                description=(
+                    "Only list the flows in this group, from `list_flow_groups`."
+                )
+            ),
+        ] = None,
+        agentic_only: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Only list agentic workflows, which are flows with an "
+                    "execution plan. Set it to false to list every flow."
+                )
+            ),
+        ] = True,
+        include_archived: Annotated[
+            bool, Field(description="Also list archived flows.")
+        ] = False,
+        offset: Annotated[
+            int, Field(ge=0, description="How many flows to skip, to read more.")
+        ] = 0,
+        workspace_id: WorkspaceId = None,
+    ) -> FlowList:
+        """List up to 100 of the workspace's agentic workflows, sorted by name.
+
+        Use this to find a workflow when you don't know its exact name, or to
+        see how workflows are grouped. Returns each flow's `id`, `name`,
+        whether it is `archived`, and its `group`, which is null when it is in
+        no group. When `has_more` is true, call again with `offset` 100
+        higher, or pass `name` to find one flow.
+        """
+        filters: dict[str, Any] = {}
+        if name:
+            filters["name"] = {"like_": name}
+        if group_id is not None:
+            filters["flow_group"] = {"id": {"any_": [str(group_id)]}}
+        if agentic_only:
+            filters["execution_plan"] = {"is_null_": False}
+        if not include_archived:
+            filters["archived"] = {"eq_": False}
+        page: list[dict[str, Any]] = await api.call(
+            "POST",
+            "/flows/filter",
+            json={
+                "flows": filters,
+                "sort": "NAME_ASC",
+                "offset": offset,
+                "limit": LIST_LIMIT + 1,
+            },
+            workspace_id=workspace_id,
+        )
+        # A flow doesn't say which group it is in, but each group lists its flows.
+        groups: dict[str, FlowGroupReference] = {}
+        if page:
+            for group in await read_flow_groups(api, workspace_id):
+                reference = FlowGroupReference(id=group["id"], name=group["name"])
+                groups.update(dict.fromkeys(group["flow_ids"], reference))
+        return FlowList(
+            flows=[
+                FlowSummary(
+                    id=flow["id"],
+                    name=flow["name"],
+                    archived=flow.get("archived", False),
+                    group=groups.get(flow["id"]),
+                )
+                for flow in page[:LIST_LIMIT]
+            ],
+            has_more=len(page) > LIST_LIMIT,
+        )
 
     @tool(mcp, read_only=False)
     async def get_or_create_flow(

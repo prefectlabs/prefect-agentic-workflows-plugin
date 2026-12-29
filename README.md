@@ -323,13 +323,13 @@ All three ways continue with the same steps:
 6. It reports the workflow and run links, the results, and any platform limits
    that still affect the workflow.
 
-The agent asks for your approval at four points: the design summary, before
+The agent asks for your approval at five points: the design summary, before
 each run it starts, before it activates a new version on a flow that already
-has an active plan, and before it creates, changes, or deletes a schedule. A
-run always uses the flow's active version, and the agent's report names the
-version a run used. Credentials stay in Prefect
-Secret blocks. The agent refers to a block by its ID and never asks for a
-secret value.
+has an active plan, before it creates, changes, or deletes a schedule, and
+before it changes a workflow group in a way you didn't spell out. A run always
+uses the flow's active version, and the agent's report names the version a run
+used. Credentials stay in Prefect Secret blocks. The agent refers to a block by
+its ID and never asks for a secret value.
 
 ## Ask about runs
 
@@ -371,6 +371,7 @@ your agent can ask before a tool writes.
 |---|---|
 | `get_schema`, `validate_plan` | Read the current plan schema and validate a plan without publishing it |
 | `get_flow` | Find an existing flow by name |
+| `list_flows` | List the workspace's agentic workflows, each with the group it is in |
 | `get_or_create_flow` | Find a flow by name, or create it |
 | `publish_plan`, `get_plan`, `list_plan_versions`, `activate_plan_version` | Publish a plan as a new version, read versions, and activate one, for example to roll back |
 | `start_run`, `get_run`, `get_run_output`, `submit_human_input` | Start a run of the active plan, watch its status, read outputs, and answer human-input forms |
@@ -380,6 +381,7 @@ your agent can ask before a tool writes.
 | `get_run_checks` | Read how Prefect Cloud checked the expectations on a run's agent node outputs, with each check's verdict and reason |
 | `get_flow_cost` | Report how expensive a flow's runs are, in tokens per run, by node, and by model |
 | `create_schedule`, `list_schedules`, `get_schedule`, `update_schedule`, `delete_schedule` | Manage a flow's plan schedules |
+| `list_flow_groups`, `create_flow_group`, `add_flows_to_group`, `remove_flows_from_group`, `rename_flow_group`, `delete_flow_group` | Organize workflows into the groups that everyone in the workspace sees in Prefect Cloud |
 | `list_secret_blocks` | List Secret block names and IDs, never their values |
 | `list_deployments` | List deployment names and IDs, for Deployment nodes |
 | `get_deployment` | Read one deployment's parameters and their schema |
