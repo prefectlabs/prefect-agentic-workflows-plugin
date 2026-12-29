@@ -1,6 +1,6 @@
 ---
 name: agentic-workflows
-description: Build a Prefect Cloud agentic workflow (an execution plan) and publish, run, and schedule it with the prefect-agentic-workflows MCP server. Use when the user wants a workflow that runs in Prefect Cloud, from a description, from an existing skill, or from scratch, or wants to edit, roll back, run, or schedule an existing execution plan.
+description: Build a Prefect Cloud agentic workflow (an execution plan) and publish, run, and schedule it with the prefect-agentic-workflows MCP server. Use when the user wants a workflow that runs in Prefect Cloud, from a description, from an existing skill, or from scratch, or wants to edit, roll back, run, schedule, or group existing execution plans.
 ---
 
 # Agentic workflows
@@ -13,7 +13,7 @@ An execution plan is a JSON graph of agent, code, human-input, and deployment no
 
 When the user names a workspace, such as `Workspace: prefect-staging/eng-and-product (a63a76bd-…)`, call `get_workspace` before any other tool and confirm that its `name`, or the workspace ID in its `api_url`, matches. When `get_workspace` lists several workspaces, pass the matching one's `workspace_id` to it and to every later tool. When nothing matches, stop: tell the user which workspace the server uses, by its `name` or `app_url`, and ask them to switch the server to the one they named. Do nothing else until it matches.
 
-When building a workflow, or editing one to use a new system, run the [infrastructure check](references/infrastructure-check.md) first. The conversion guide runs it once it knows which systems the skill uses. Running, rolling back, or scheduling a published workflow skips it. Then:
+When building a workflow, or editing one to use a new system, run the [infrastructure check](references/infrastructure-check.md) first. The conversion guide runs it once it knows which systems the skill uses. Running, rolling back, scheduling, or grouping published workflows skips it. Then:
 
 - **Converting an existing skill:** follow [references/conversion.md](references/conversion.md).
 - **The user describes the workflow:** fill the checklist below from the description and the defaults, and ask only about the gaps. Ask them after the user answers the infrastructure check's tools question, never in the same message.
@@ -46,12 +46,13 @@ Start a new node only at a branch, a human approval, a change of tools or creden
 
 ## Approvals
 
-Ask at these four points only, and act only on an explicit yes:
+Ask at these five points only, and act only on an explicit yes:
 
 1. **Design**: the summary. It also covers the first activation on a flow.
 2. **External effects**: every `start_run` and `retry_run`. Say which outside systems the run can change. For a retry, call `retry_run` with `dry_run` first, and name the nodes in `nodes_to_run`. A user message that asks for the run or the retry counts, when every input value is known.
 3. **Promotion**: activating over an existing active version, including a rollback. Say what changes, and which schedules from `list_schedules` will run the new version.
 4. **Recurring runs**: every schedule create, update, or delete. State the schedule in plain words with its time zone and parameters, reading an existing one with `get_schedule` first.
+5. **Groups**: every change to a workflow group, because everyone in the workspace sees it. A user message that names the workflows and the group counts. When you choose the grouping, list each group with its workflows, and say which workflows leave another group.
 
 ## Running
 
@@ -73,9 +74,10 @@ Set `model` on every agent node. Call `list_provider_connections` and `list_prov
 
 ## Later changes
 
-Find a published workflow with `get_flow`, which never creates one.
+Find a published workflow by its exact name with `get_flow`, or search with `list_flows`. Neither creates one.
 
 
 - **Edit:** start from the active plan from `get_plan`. When the local plan file differs from it, ask the user which to build on. Then run the pipeline from step 1 with a summary of what changes.
 - **Roll back:** pick a version with `list_plan_versions`, compare it with the active plan using `get_plan` with and without its `version_id`, get the promotion approval, and call `activate_plan_version`.
 - **Schedule:** when creating a schedule or replacing its parameters, collect a value for each required input of the active plan. Get the recurring-runs approval, then use the schedule tools. When `create_schedule` fails without a clear result, check `list_schedules` before trying again, so the schedule isn't created twice. A schedule runs whatever version is active when it fires.
+- **Group:** read the current groups with `list_flows` and `list_flow_groups`, and get the groups approval. Create a group with `create_flow_group`, or move workflows into an existing one with `add_flows_to_group`. A workflow is in at most one group. When a change leaves a group empty, offer to delete it: Prefect Cloud hides an empty group, but it keeps its name.

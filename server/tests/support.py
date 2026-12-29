@@ -30,6 +30,7 @@ FLOW_RUN_ID = "66666666-6666-6666-6666-666666666666"
 SNAPSHOT_ID = "77777777-7777-7777-7777-777777777777"
 ACTIVATION_ID = "88888888-8888-8888-8888-888888888888"
 SCHEDULE_ID = "99999999-9999-9999-9999-999999999999"
+GROUP_ID = "abababab-abab-abab-abab-abababababab"
 # A session id is its agent attempt's id, a UUIDv7.
 SESSION_ID = "01a19e47-660c-7358-a65c-883f5130bbde"
 RECORD_ID = "01a19e47-d1a4-7c06-9a98-373c4c6fb620"
@@ -40,6 +41,7 @@ SCHEDULES_PATH = f"{PLAN_PATH}/schedules"
 RUNS_PATH = f"{PLAN_PATH}/runs"
 RUN_PATH = f"/flow_runs/{FLOW_RUN_ID}/execution-plan"
 EXECUTIONS_PATH = f"/flow_runs/{FLOW_RUN_ID}/agent-executions"
+GROUP_PATH = f"/flow_groups/{GROUP_ID}"
 
 PLAN: dict[str, Any] = {
     "schema_version": "0.1",
@@ -83,6 +85,24 @@ def schema_response(version: str = "0.1") -> dict[str, Any]:
 def flow_response(name: str = "daily-summary", **overrides: Any) -> dict[str, Any]:
     """Return a flow in the shape Cloud returns from the flow routes."""
     return {"id": FLOW_ID, "name": name, "tags": [], "labels": {}, **overrides}
+
+
+def group_response(
+    name: str = "Finance", flow_ids: list[str] | None = None, **overrides: Any
+) -> dict[str, Any]:
+    """Return a flow group in the shape Cloud returns from the group routes."""
+    ids = [FLOW_ID] if flow_ids is None else flow_ids
+    return {
+        "id": GROUP_ID,
+        "created": "2026-12-22T12:00:00Z",
+        "updated": "2026-12-22T12:00:00Z",
+        "name": name,
+        "created_by": {"type": "USER", "display_value": "marvin"},
+        "updated_by": None,
+        "flow_ids": ids,
+        "flow_count": len(ids),
+        **overrides,
+    }
 
 
 def version_response(version_id: str = VERSION_ID) -> dict[str, Any]:
