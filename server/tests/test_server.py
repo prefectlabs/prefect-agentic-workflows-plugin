@@ -1,5 +1,7 @@
 """Tests for the rules that apply to the server and to every tool."""
 
+import subprocess
+import sys
 from typing import Any
 
 from fastmcp import Client
@@ -11,6 +13,22 @@ OLDER_PLAN_RULE = (
     "unless the user agrees."
 )
 OLDER_PLAN_REASON = "Schema 0.6 changes what the plan's outputs return"
+
+
+def test_server_starts_without_importing_prefect():
+    # A subprocess, because other tests import `prefect` into this one.
+    script = (
+        "import sys\n"
+        "from prefect_agentic_workflows_mcp.server import build_server\n"
+        "build_server()\n"
+        "print('prefect' in sys.modules)\n"
+    )
+
+    started = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, check=True
+    )
+
+    assert started.stdout.strip() == "False"
 
 
 async def test_server_reports_its_name_and_alpha_version(mcp_client: Client[Any]):
