@@ -23,7 +23,6 @@ from uuid import UUID
 import httpx
 from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_access_token, get_http_headers
-from prefect.settings import Settings
 
 from prefect_agentic_workflows_mcp.authentication_error import AuthenticationError
 from prefect_agentic_workflows_mcp.cloud_client import cloud_client
@@ -596,6 +595,11 @@ class WorkspaceApi:
         )
 
     def _read_profile(self) -> Credentials:
+        # Importing `prefect` takes over a third of the server's startup time, and
+        # a hosted server starts again after each idle period. Requests with
+        # header or OAuth credentials never read the profile.
+        from prefect.settings import Settings
+
         # Load settings fresh on every call. Prefect's current-settings context
         # is fixed when the process starts, so it would miss a user switching
         # profiles or logging in to another workspace while the server runs.
